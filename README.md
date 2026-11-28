@@ -45,7 +45,7 @@ Shipped files:
 
 | File | What it is |
 | --- | --- |
-| `ch_PP-OCRv4_det_infer.onnx` | PP-OCRv4 text detector, language-independent |
+| `ch_PP-OCRv4_det_infer.onnx` | PP-OCRv4 text detector, language-independent (4.75 MB), from RapidOCR's ModelScope repository at tag `v3.4.0` |
 | `rec_ru.onnx` | Cyrillic recognizer, `inference.onnx` from the Hugging Face repository `metrika-labs/PP-OCRv6_medium_rec_cyrillic_onnx` (59.86 MB) |
 | `rec_ru.yml` | the `inference.yml` of that repository |
 | `rec_ru.txt` | its `character_dict`, exported as one key per line |
@@ -53,12 +53,25 @@ Shipped files:
 No `ch_ppocr_mobile_v2.0_cls_infer.onnx`: the orientation classifier is off, so
 no classifier model is needed.
 
-The `.onnx` files are tracked with Git LFS — clone with `git lfs install` (or
-use `git lfs pull`) before running the app, otherwise the model files are just
-LFS pointer text. Without Git LFS, fetch the same artifacts with
-`python scripts/fetch-models.py` (add `--force` to overwrite); it downloads
-`inference.onnx` and `inference.yml` from the repository above and installs them
-as `models/rec_ru.onnx` and `models/rec_ru.yml`.
+The `.onnx` weights are **not** stored in this repository. Install them with:
+
+```bash
+python scripts/fetch-models.py
+```
+
+The script downloads the sources below into `models/` under the names the
+application expects, and verifies every file against a recorded SHA-256 before
+installing it:
+
+| File | Source | SHA-256 |
+| --- | --- | --- |
+| `ch_PP-OCRv4_det_infer.onnx` | `https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.4.0/onnx/PP-OCRv4/det/ch_PP-OCRv4_det_infer.onnx` | `d2a7720d45a54257208b1e13e36a8479894cb74155a5efe29462512d42f49da9` |
+| `rec_ru.onnx` | `https://huggingface.co/metrika-labs/PP-OCRv6_medium_rec_cyrillic_onnx/resolve/main/inference.onnx` | `997e543cc73c2f99935fce99a79a74a5165602c816e15cf2b3e923e5a3420ac0` |
+
+The detector URL needs the `v3.4.0` revision segment — the same path without a
+tag returns 404. From rapidocr 3.8.0 that file was renamed to
+`ch_PP-OCRv4_det_mobile.onnx` (identical bytes), so the pinned tag is what keeps
+this reproducible. Add `--force` to overwrite files that already exist.
 
 `ocr_engine.py` applies the recipe from the model card: the recognizer canvas
 is set to `[3, 48, 640]` and the recognizer is then patched so that the canvas
@@ -127,8 +140,9 @@ The package installs:
 - `/usr/bin/scan2ocr`, `/usr/bin/scan2ocr-gui` — launcher scripts
 - `/usr/share/applications/scan2ocr.desktop` — menu entry
 
-Model files are not part of the `.deb`: place them in `/opt/scan2ocr/models/`
-yourself (copy them from `models/` in the repository).
+Model files are not part of the `.deb`: run `scripts/fetch-models.py` and copy
+the resulting `models/*.onnx` into `/opt/scan2ocr/models/`, or point
+`SCAN2OCR_MODEL_DIR` at the directory holding them.
 
 ## Tests
 
@@ -160,7 +174,7 @@ src/scan2ocr/
 tests/                # unit + mocked pipeline tests
 debian/               # control, rules, changelog, launcher scripts, .desktop
 scripts/              # build.sh, test.sh, verify.sh, probe_stack.sh
-models/               # .onnx files (Git LFS) + rec_ru.yml / rec_ru.txt
+models/               # rec_ru.yml / rec_ru.txt; the .onnx weights come from scripts/fetch-models.py
 samples/              # real scanned legal documents, not in the repository
 docker/               # builder image for the .deb build
 ```

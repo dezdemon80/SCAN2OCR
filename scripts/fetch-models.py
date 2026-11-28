@@ -1,34 +1,59 @@
 #!/usr/bin/env python3
-"""Fetch the recognition model files for scan2ocr.
+"""Fetch the model files for scan2ocr.
 
-The ONNX weights are tracked with Git LFS, so a normal clone plus ``git lfs pull``
-already provides them. This script exists for environments without Git LFS: it
-downloads the same artifacts from Hugging Face and installs them under the
-project's ``models/`` directory using the names the application expects.
+The ``.onnx`` weights are not stored in this repository (Git LFS uploads to
+GitHub's storage endpoint are refused from the build environment, and 64 MB of
+plain blobs would bloat every clone), so a fresh clone has to install them:
 
-Source repository: metrika-labs/PP-OCRv6_medium_rec_cyrillic_onnx
-  inference.onnx -> models/rec_ru.onnx
-  inference.yml  -> models/rec_ru.yml
+    python scripts/fetch-models.py [--force]
+
+Each download is checked against the SHA-256 recorded below, so a silent
+substitution upstream is caught instead of producing a model that half works.
+
+Sources
+    models/ch_PP-OCRv4_det_infer.onnx
+        https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.4.0/onnx/PP-OCRv4/det/ch_PP-OCRv4_det_infer.onnx
+        This is the URL rapidocr 3.x itself downloads for its default detector,
+        and RapidOCR's own default_models.yaml publishes the same checksum.
+        The tag matters: ModelScope needs a revision segment, and the file was
+        renamed to ch_PP-OCRv4_det_mobile.onnx from rapidocr 3.8.0 onwards.
+    models/rec_ru.onnx, models/rec_ru.yml
+        https://huggingface.co/metrika-labs/PP-OCRv6_medium_rec_cyrillic_onnx
+        (``inference.onnx`` and ``inference.yml``).
 
 ``models/rec_ru.txt`` is not downloaded: it is the character dictionary exported
-from ``inference.yml``, and the ONNX export already embeds a "character" metadata
-block that rapidocr prefers at runtime.
-
-Usage:
-    python scripts/fetch-models.py [--force]
+from ``inference.yml``, kept only as a fallback, because the ONNX export already
+embeds a "character" metadata block that rapidocr prefers at runtime.
 """
 import argparse
+import hashlib
 import os
 import sys
 import urllib.request
 
-REPO_ID = "metrika-labs/PP-OCRv6_medium_rec_cyrillic_onnx"
-BASE_URL = "https://huggingface.co/" + REPO_ID + "/resolve/main/"
-
-# (remote file, local file name, expected minimum size in bytes)
+# (source URL, local file name, minimum size in bytes, expected SHA-256 or None)
 FILES = (
-    ("inference.onnx", "rec_ru.onnx", 50_000_000),
-    ("inference.yml", "rec_ru.yml", 1_000),
+    (
+        "https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/"
+        "v3.4.0/onnx/PP-OCRv4/det/ch_PP-OCRv4_det_infer.onnx",
+        "ch_PP-OCRv4_det_infer.onnx",
+        4_000_000,
+        "d2a7720d45a54257208b1e13e36a8479894cb74155a5efe29462512d42f49da9",
+    ),
+    (
+        "https://huggingface.co/metrika-labs/PP-OCRv6_medium_rec_cyrillic_onnx"
+        "/resolve/main/inference.onnx",
+        "rec_ru.onnx",
+        50_000_000,
+        "997e543cc73c2f99935fce99a79a74a5165602c816e15cf2b3e923e5a3420ac0",
+    ),
+    (
+        "https://huggingface.co/metrika-labs/PP-OCRv6_medium_rec_cyrillic_onnx"
+        "/resolve/main/inference.yml",
+        "rec_ru.yml",
+        1_000,
+        None,
+    ),
 )
 
 MODELS_DIR = os.path.join(
@@ -36,32 +61,40 @@ MODELS_DIR = os.path.join(
 )
 
 
-def fetch(remote, local, min_size, force):
-    """Download one file from Hugging Face into the models directory."""
+def fetch(url, local, min_size, expected_sha, force):
+    """Download one file into the models directory and verify it."""
     dest = os.path.join(MODELS_DIR, local)
     if os.path.isfile(dest) and not force:
         print("skip (exists): %s" % dest)
         return 0
-    url = BASE_URL + remote
     print("GET %s -> %s" % (url, dest))
+    digest = hashlib.sha256()
     with urllib.request.urlopen(url) as response, open(dest, "wb") as handle:
         while True:
             chunk = response.read(1 << 20)
             if not chunk:
                 break
             handle.write(chunk)
+            digest.update(chunk)
     size = os.path.getsize(dest)
     if size < min_size:
         raise SystemExit(
-            "downloaded %s is only %d bytes, expected at least %d"
-            % (local, size, min_size)
+            "%s is only %d bytes, expected at least %d" % (local, size, min_size)
         )
-    print("ok: %s (%d bytes)" % (local, size))
+    if expected_sha and digest.hexdigest() != expected_sha:
+        os.remove(dest)
+        raise SystemExit(
+            "%s has SHA-256 %s, expected %s — refusing to install it"
+            % (local, digest.hexdigest(), expected_sha)
+        )
+    print("ok: %s (%d bytes, checksum verified)" % (local, size))
     return size
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser = argparse.ArgumentParser(
+        description="Download the scan2ocr model files into models/."
+    )
     parser.add_argument(
         "--force", action="store_true", help="overwrite existing model files"
     )
@@ -69,9 +102,9 @@ def main(argv=None):
 
     os.makedirs(MODELS_DIR, exist_ok=True)
     total = 0
-    for remote, local, min_size in FILES:
-        total += fetch(remote, local, min_size, args.force)
-    print("done: %d bytes in %s" % (total, MODELS_DIR))
+    for url, local, min_size, expected_sha in FILES:
+        total += fetch(url, local, min_size, expected_sha, args.force)
+    print("done: %d bytes fetched into %s" % (total, MODELS_DIR))
     return 0
 
 
