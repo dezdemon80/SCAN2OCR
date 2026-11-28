@@ -1,0 +1,7 @@
+#!/usr/bin/python3
+import sys
+
+sys.path.insert(0, "/usr/share/scan2ocr")
+from scan2ocr.cli import main
+
+sys.exit(main())

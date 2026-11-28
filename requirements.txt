@@ -1,0 +1,12 @@
+# Основные зависимости (Astra 1.8 / Debian bookworm, Python >=3.10)
+# rapidocr 3.x: modern API (from rapidocr import RapidOCR), ONNX Runtime engine.
+# The Cyrillic recognition model and its keys file are shipped in models/,
+# so no model download happens at runtime.
+rapidocr>=3.10.0,<4.0
+onnxruntime>=1.16.0
+img2table[rapidocr]>=1.0.11
+opencv-python-headless>=4.8
+numpy>=1.24
+
+# Для Astra 1.7 (buster, Python 3.7.3) нужен отдельный requirements-buster.txt
+# с более старыми версиями или без img2table+RapidOCR

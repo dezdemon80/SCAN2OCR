@@ -1,0 +1,19 @@
+Source: scan2ocr
+Section: utils
+Priority: optional
+Maintainer: Developer <dev@example.com>
+Build-Depends: debhelper (>= 11), python3
+Standards-Version: 4.3
+Homepage: https://example.com/scan2ocr
+
+Package: scan2ocr
+Architecture: all
+Depends: ${misc:Depends}, python3 (>= 3.7), python3-tk, poppler-utils, pandoc, libgl1, libglib2.0-0
+Recommends: python3-numpy
+Description: Recognize scanned documents into DOCX
+ Extracts pages from a PDF (pdftoppm), corrects page skew,
+ recognizes text with RapidOCR (.onnx models from /opt/scan2ocr/models/),
+ detects tables with img2table, restores paragraphs, headings,
+ alignment and merged cells, then writes .docx through pandoc.
+ The resulting .docx opens in R7-Office and MS Word.
+ Ships a command line tool (scan2ocr) and a graphical interface (scan2ocr-gui).

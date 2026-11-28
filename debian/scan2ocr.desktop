@@ -1,0 +1,9 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Scanned document recognition
+Comment=Convert PDF scans to DOCX (RapidOCR)
+Exec=scan2ocr-gui
+Icon=accessories-text-editor
+Terminal=false
+Categories=Office;Utility;

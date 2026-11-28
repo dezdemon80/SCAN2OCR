@@ -1,0 +1,28 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+
+# Debian packaging build artifacts
+debian/scan2ocr/
+debian/.debhelper/
+debian/files
+debian/*.substvars
+debian/debhelper-build-stamp
+*.deb
+*.changes
+*.build
+*.debhelper
+
+# Generated output
+test_output*.docx
+*.docx
+
+# Local-only material: real scanned legal documents are never published
+samples/
+
+# Model weights stay out of the repository; install them with
+# scripts/fetch-models.py (see the Models section of README.md)
+models/*.onnx

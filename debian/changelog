@@ -1,0 +1,10 @@
+scan2ocr (0.2.0-1) unstable; urgency=medium
+
+  * Complete redesign of the stack: RapidOCR (.onnx) + img2table + OpenCV -> pandoc.
+  * All OCR models are loaded only from /opt/scan2ocr/models/, no network access.
+  * Table detection through img2table, preserving merged cells (rowspan/colspan).
+  * Page skew correction through OpenCV (minAreaRect).
+  * HTML generation with inline styles -> DOCX through pandoc.
+  * CLI and GUI (Tkinter) updated to the new API.
+
+ -- Developer <dev@example.com>  Tue, 26 Nov 2025 20:00:00 +0300

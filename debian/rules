@@ -1,0 +1,22 @@
+#!/usr/bin/make -f
+DESTDIR ?= debian/scan2ocr
+
+%:
+	dh $@
+
+override_dh_auto_build:
+	python3 -m compileall src/scan2ocr
+
+# Copy the files manually because of the Windows mount (perms 777)
+override_dh_install:
+	mkdir -p $(DESTDIR)/usr/share/scan2ocr/scan2ocr $(DESTDIR)/usr/bin $(DESTDIR)/usr/share/applications
+	for f in src/scan2ocr/*.py; do install -m 644 "$$f" $(DESTDIR)/usr/share/scan2ocr/scan2ocr/; done
+	install -m 755 debian/scan2ocr-cli $(DESTDIR)/usr/bin/scan2ocr
+	install -m 755 debian/scan2ocr-gui $(DESTDIR)/usr/bin/scan2ocr-gui
+	install -m 644 debian/scan2ocr.desktop $(DESTDIR)/usr/share/applications/scan2ocr.desktop
+
+# Fix permissions of ALL files and directories before building the .deb package.
+# The Windows mount sets 777, dpkg-deb requires >=0755.
+override_dh_builddeb:
+	chmod -R u=rwX,go=rX debian/scan2ocr
+	dh_builddeb
