@@ -52,19 +52,26 @@ def split_line_into_columns(words, threshold):
 
 
 def column_gap_threshold(words):
-    """Derive the column gap threshold from the page's own word widths.
+    """Derive the column gap threshold from the line's own box heights.
+
+    RapidOCR's detector returns line-level boxes, not words: on the sample
+    presentment page 1 gives 52 boxes with a median width of 768 px, so a
+    width-based threshold (1152 px) exceeds the real 308 px column gap and
+    never fires. Box height is the scale-free proxy for text size, so the
+    threshold tracks the actual line height instead.
 
     Args:
-        words: list[dict] — RapidOCR records with ``box`` (four corners).
+        words: list[dict] — RapidOCR records of one line group with ``box``
+        (four corners).
 
     Returns:
-        float — ``max(30, 1.5 * median_word_width)`` in pixels; 30.0 for an
+        float — ``max(30, 2.0 * median_box_height)`` in pixels; 30.0 for an
         empty word list.
     """
-    widths = [int(w["box"][2][0]) - int(w["box"][0][0]) for w in words]
-    if not widths:
+    heights = [int(w["box"][2][1]) - int(w["box"][0][1]) for w in words]
+    if not heights:
         return 30.0
-    return max(30.0, 1.5 * median(widths))
+    return max(30.0, 2.0 * median(heights))
 
 
 class RapidOCRWrapper:
@@ -319,14 +326,14 @@ class RapidOCRWrapper:
             else:
                 lines.extend(self._build_line(run) for run in
                              split_line_into_columns(current_line,
-                                                     column_gap_threshold(words)))
+                                                      column_gap_threshold(current_line)))
                 current_line = [word]
                 current_y = y
 
         if current_line:
             lines.extend(self._build_line(run) for run in
                          split_line_into_columns(current_line,
-                                                 column_gap_threshold(words)))
+                                                  column_gap_threshold(current_line)))
 
         return lines
 

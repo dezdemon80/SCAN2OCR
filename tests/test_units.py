@@ -207,10 +207,10 @@ class ColumnSplitTests(unittest.TestCase):
     image or model is involved.
     """
 
-    def _word(self, text, x1, x2, y1=100):
+    def _word(self, text, x1, x2, y1=100, height=20):
         """Build one word record: box corners, text and confidence."""
         return {
-            "box": [[x1, y1], [x2, y1], [x2, y1 + 20], [x1, y1 + 20]],
+            "box": [[x1, y1], [x2, y1], [x2, y1 + height], [x1, y1 + height]],
             "text": text,
             "confidence": 0.9,
         }
@@ -248,23 +248,37 @@ class ColumnSplitTests(unittest.TestCase):
         """No words  -  no runs."""
         self.assertEqual(split_line_into_columns([], 90), [])
 
-    def test_column_gap_threshold_from_median_width(self):
-        """The threshold is 1.5 times the median word width."""
+    def test_column_gap_threshold_from_median_height(self):
+        """The threshold is twice the median box height, not a function of width."""
         words = [
             self._word("a", 0, 60),
             self._word("b", 0, 60),
             self._word("c", 0, 200),
         ]
-        self.assertEqual(column_gap_threshold(words), 90.0)
+        self.assertEqual(column_gap_threshold(words), 40.0)
 
     def test_column_gap_threshold_floor(self):
-        """Narrow words never drop the threshold below 30 pixels."""
-        words = [self._word("a", 0, 10), self._word("b", 0, 12)]
+        """Short boxes never drop the threshold below 30 pixels."""
+        words = [self._word("a", 0, 10, height=10), self._word("b", 0, 12, height=10)]
         self.assertEqual(column_gap_threshold(words), 30.0)
 
     def test_column_gap_threshold_no_words(self):
         """Without words the threshold falls back to 30 pixels."""
         self.assertEqual(column_gap_threshold([]), 30.0)
+
+    def test_split_real_scale_column_gap(self):
+        """A 300 dpi header line (box height 50, gap 308) splits into two runs.
+
+        Guards the measured defect: with the old width-based rule the same
+        geometry produced a 1152 pixel threshold and never split.
+        """
+        words = [
+            self._word("left", 410, 900, height=50),
+            self._word("right", 1208, 2118, height=50),
+        ]
+        threshold = column_gap_threshold(words)
+        self.assertEqual(threshold, 100.0)
+        self.assertEqual(len(split_line_into_columns(words, threshold)), 2)
 
 
 class TableFilterTests(unittest.TestCase):
