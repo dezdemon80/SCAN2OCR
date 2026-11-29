@@ -1,21 +1,44 @@
 """Paths and parameters of the application.
 
-All RapidOCR model files are loaded from the project's ``models/`` directory
-(installed at ``/opt/scan2ocr/models``). The runtime is offline-only: every
-ONNX path, the recognition character dictionary and the recognition image shape
-are passed explicitly to the rapidocr 3.x ``params`` mapping, so nothing is
-ever downloaded.
+All RapidOCR model files are loaded from the project's ``models/`` directory:
+``<checkout>/models`` in a source tree, ``/usr/share/scan2ocr/models`` in an
+installed package. The runtime is offline-only: every ONNX path, the recognition
+character dictionary and the recognition image shape are passed explicitly to
+the rapidocr 3.x ``params`` mapping, so nothing is ever downloaded.
 """
 import os
 
 APP_NAME = "scan2ocr"
-APP_ROOT = os.environ.get("SCAN2OCR_ROOT", "/opt/" + APP_NAME)
+APP_ROOT = os.environ.get("SCAN2OCR_ROOT", "/usr/share/" + APP_NAME)
 
 DPI = int(os.environ.get("SCAN2OCR_DPI", "300"))
 PANDOC = os.environ.get("SCAN2OCR_PANDOC", "pandoc")
 
 # Directory with the model files. Override with SCAN2OCR_MODEL_DIR (used by tests).
-MODEL_DIR = os.environ.get("SCAN2OCR_MODEL_DIR", os.path.join(APP_ROOT, "models"))
+# Without an override the application looks next to its own sources first, so a
+# source checkout runs without installation, and falls back to the install tree.
+_REQUIRED_MODEL_FILES = ("ch_PP-OCRv4_det_infer.onnx", "rec_ru.onnx")
+
+
+def _default_model_dir():
+    """Pick the model directory: ``models/`` next to the package first, then the
+    configured application root.
+
+    The first candidate covers both layouts, because the package installs its
+    modules and its weights side by side (``/usr/share/scan2ocr/scan2ocr`` and
+    ``/usr/share/scan2ocr/models``). The application root is the fallback for a
+    relocated installation.
+    """
+    src_dir = os.path.dirname(os.path.abspath(__file__))   # .../scan2ocr (package)
+    project_root = os.path.dirname(os.path.dirname(src_dir))  # .../ (project root)
+    checkout = os.path.join(project_root, "models")
+    if all(os.path.isfile(os.path.join(checkout, name))
+           for name in _REQUIRED_MODEL_FILES):
+        return checkout
+    return os.path.join(APP_ROOT, "models")
+
+
+MODEL_DIR = os.environ.get("SCAN2OCR_MODEL_DIR") or _default_model_dir()
 
 # Language-independent text detector. The orientation classifier is not
 # shipped: the engine always runs with Global.use_cls set to False, so no
@@ -33,6 +56,22 @@ REC_KEYS = os.path.join(MODEL_DIR, "rec_ru.txt")
 # a width of 640; rapidocr's default of 320 measurably degrades this model.
 # Override with SCAN2OCR_REC_IMG_WIDTH when swapping the recognizer.
 REC_IMG_WIDTH = int(os.environ.get("SCAN2OCR_REC_IMG_WIDTH", "640"))
+
+# Smallest skew correction worth applying. Below this the page array is returned
+# untouched (no resampling at all), which keeps thin table borders intact for
+# the bordered detection of img2table 2.0.0. Override with
+# SCAN2OCR_DESKEW_MIN_DEGREES.
+DESKEW_MIN_DEGREES = float(os.environ.get("SCAN2OCR_DESKEW_MIN_DEGREES", "0.5"))
+
+# Largest correction the deskewer may apply: an estimate beyond this is treated
+# as a bad measurement, so the search range and the applied rotation are both
+# capped at it. Override with SCAN2OCR_DESKEW_MAX_DEGREES.
+DESKEW_MAX_DEGREES = float(os.environ.get("SCAN2OCR_DESKEW_MAX_DEGREES", "5"))
+
+# Angular step of the projection-variance search, which scans
+# [-DESKEW_MAX_DEGREES, +DESKEW_MAX_DEGREES]. Smaller steps cost more time.
+# Override with SCAN2OCR_DESKEW_STEP_DEGREES.
+DESKEW_STEP_DEGREES = float(os.environ.get("SCAN2OCR_DESKEW_STEP_DEGREES", "0.5"))
 
 # Phrase prefixing the missing-models error; tests/test_units.py asserts it.
 _MISSING_MODELS_PHRASE = "OCR models not found"

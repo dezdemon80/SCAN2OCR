@@ -38,8 +38,10 @@ scripts into `/usr/bin/`, which import the packages from the system `python3`.
 
 ## Models
 
-Everything is loaded from `models/` (installed at `/opt/scan2ocr/models`,
-overridable with `SCAN2OCR_MODEL_DIR`). No network access at runtime.
+Everything is loaded from `models/` (installed at `/usr/share/scan2ocr/models`,
+overridable with `SCAN2OCR_MODEL_DIR`). A source checkout works without
+installation: the application looks in the `models/` directory next to its own
+sources first. No network access at runtime.
 
 Shipped files:
 
@@ -84,11 +86,14 @@ engine raises an English `RuntimeError` telling you to install
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `SCAN2OCR_ROOT` | `/opt/scan2ocr` | application root |
-| `SCAN2OCR_MODEL_DIR` | `$SCAN2OCR_ROOT/models` | where the `.onnx` files and the keys file live |
+| `SCAN2OCR_ROOT` | `/usr/share/scan2ocr` | application root, used as the model-directory fallback |
+| `SCAN2OCR_MODEL_DIR` | `models/` next to the sources, else `$SCAN2OCR_ROOT/models` | where the `.onnx` files and the keys file live |
 | `SCAN2OCR_REC_IMG_WIDTH` | `640` | recognition canvas width; lower it when swapping in a recognizer trained at another width |
 | `SCAN2OCR_DPI` | `300` | default rendering resolution |
 | `SCAN2OCR_PANDOC` | `pandoc` | path to the pandoc executable |
+| `SCAN2OCR_DESKEW_MIN_DEGREES` | `0.5` | measured skew below this leaves the page untouched (no resampling) |
+| `SCAN2OCR_DESKEW_MAX_DEGREES` | `5` | largest skew considered and the clamp for a correction |
+| `SCAN2OCR_DESKEW_STEP_DEGREES` | `0.5` | step of the candidate-angle search |
 
 ## Usage
 

@@ -7,8 +7,9 @@ def build_html(paragraphs, tables=None):
     Args:
         paragraphs: list[dict] from group_into_paragraphs():
             {"text": str, "is_heading": bool, "alignment": str}
-        tables: list[dict] from table_extractor.extract_tables_from_pdf():
-            {"page": int, "text": list[list[str]], "rows": int, "cols": int, "table": Table}
+        tables: list[dict] built by pipeline.convert_pdf() from
+            table_extractor.detect_tables()/extract_table_text():
+            {"page": int, "text": list[list[str]], "rows": int, "cols": int, "table": ExtractedTable}
 
     Returns:
         str — HTML code with inline styles.
@@ -161,7 +162,9 @@ def _is_cell_empty(text_grid, r, c):
 
 
 def _escape_html(text):
-    """Escape HTML entities."""
+    """Escape HTML entities. A missing value stays missing."""
+    if text is None:
+        return None
     return (
         text.replace("&", "&amp;")
         .replace("<", "&lt;")

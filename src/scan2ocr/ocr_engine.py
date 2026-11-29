@@ -7,6 +7,7 @@ language-independent stock model. The orientation classifier is disabled
 is downloaded at runtime.
 """
 import os
+from statistics import median
 
 import cv2
 import numpy as np
@@ -14,12 +15,64 @@ import numpy as np
 from . import config
 
 
+def split_line_into_columns(words, threshold):
+    """Split one text line into horizontal runs (page columns).
+
+    A line grouped by Y coordinate may still mix the columns of a two-column
+    page: the words of the left column and the words of the right column share
+    one baseline. Sorting the words by their left edge and cutting where the
+    horizontal gap between neighbours is clearly larger than the words themselves
+    separates those columns again.
+
+    Args:
+        words: list[dict] — RapidOCR records with ``box`` (four corners),
+            ``text`` and ``confidence``.
+        threshold: minimum horizontal gap in pixels that starts a new run.
+
+    Returns:
+        list[list[dict]] — the words grouped into horizontal runs, left to right;
+        every word keeps its original order inside a run (sorted by ``box[0][0]``).
+    """
+    ordered = sorted(words, key=lambda w: int(w["box"][0][0]))
+
+    runs = []
+    current = []
+    prev = None
+    for word in ordered:
+        x1 = int(word["box"][0][0])
+        if prev is not None and x1 - int(prev["box"][2][0]) > threshold:
+            runs.append(current)
+            current = []
+        current.append(word)
+        prev = word
+
+    if current:
+        runs.append(current)
+    return runs
+
+
+def column_gap_threshold(words):
+    """Derive the column gap threshold from the page's own word widths.
+
+    Args:
+        words: list[dict] — RapidOCR records with ``box`` (four corners).
+
+    Returns:
+        float — ``max(30, 1.5 * median_word_width)`` in pixels; 30.0 for an
+        empty word list.
+    """
+    widths = [int(w["box"][2][0]) - int(w["box"][0][0]) for w in words]
+    if not widths:
+        return 30.0
+    return max(30.0, 1.5 * median(widths))
+
+
 class RapidOCRWrapper:
     """Wrapper around RapidOCR, used by img2table and by the layout analysis.
 
     Two modes are supported:
       - detect / detect_lines: records with box, text and confidence
-      - detect_as_img2table: OCRData-style records for img2table.detect_tables
+      - detect_as_img2table: OCRData-style records for img2table.extract_tables
     """
 
     def __init__(self, model_dir=None, use_det=True, use_cls=False, use_rec=True):
@@ -83,7 +136,17 @@ class RapidOCRWrapper:
         if not self.use_rec:
             return
 
-        rec = getattr(engine, "text_rec", None)
+        # rapidocr 3.x builds the recognizer lazily: engine.text_rec is None
+        # until the first run, so ask the engine to build it instead of waiting
+        # for a call to happen. _load_rec_model() is exactly what the call path
+        # invokes, so the recognizer ends up configured identically.
+        rec = None
+        loader = getattr(engine, "_load_rec_model", None)
+        if callable(loader):
+            rec = loader()
+        else:
+            rec = getattr(engine, "text_rec", None)
+
         if rec is None or not hasattr(rec, "resize_norm_img"):
             raise RuntimeError(
                 "The installed rapidocr build exposes no 'text_rec' recognizer, "
@@ -146,12 +209,18 @@ class RapidOCRWrapper:
     def detect_as_img2table(self, image):
         """Recognize and return results in the format OCRData for img2table.
 
+        Words that belong to the same text line share a ``parent`` id. img2table
+        groups records by ``parent`` and joins the groups with newlines, so a
+        stable line id is what keeps multi-line cells readable instead of
+        collapsing every word of a cell onto one line.
+
         Args:
-            image: img2table Image object (image.src is the file path).
+            image: numpy array (BGR) or a file path.
 
         Returns:
             dict[int, list[dict]] — {page_number: [records]}
             Each record: {id, parent, value, confidence, x1, y1, x2, y2}
+            ``parent`` is a stable line id (int), ``confidence`` is 0-100.
         """
         if isinstance(image, str):
             img = cv2.imread(image, cv2.IMREAD_COLOR)
@@ -165,29 +234,55 @@ class RapidOCRWrapper:
         if result.boxes is None or len(result.boxes) == 0:
             return {}
 
-        records = []
+        boxes = []
         for idx in range(len(result.boxes)):
             pts = np.array(result.boxes[idx]).astype(np.float32)
-            x1 = int(min(pts[:, 0]))
-            y1 = int(min(pts[:, 1]))
-            x2 = int(max(pts[:, 0]))
-            y2 = int(max(pts[:, 1]))
+            boxes.append({
+                "x1": int(min(pts[:, 0])),
+                "y1": int(min(pts[:, 1])),
+                "x2": int(max(pts[:, 0])),
+                "y2": int(max(pts[:, 1])),
+            })
 
+        # Group the boxes into text lines: same baseline within a tolerance
+        # derived from the median word height, so the grouping survives both
+        # dense and sparse layouts.
+        heights = sorted(box["y2"] - box["y1"] for box in boxes)
+        tolerance = max(8, int(0.6 * heights[len(heights) // 2]))
+
+        line_ids = [None] * len(boxes)
+        order = sorted(range(len(boxes)), key=lambda i: (boxes[i]["y1"], boxes[i]["x1"]))
+        line_id = -1
+        current_y = None
+        for i in order:
+            y = boxes[i]["y1"]
+            if current_y is None or y - current_y > tolerance:
+                line_id += 1
+                current_y = y
+            line_ids[i] = line_id
+
+        records = []
+        for idx in range(len(result.boxes)):
+            box = boxes[idx]
             records.append({
                 "id": idx,
-                "parent": None,  # no nesting at word level
+                "parent": line_ids[idx],  # stable line id, keeps line breaks
                 "value": str(result.txts[idx]),
                 "confidence": float(result.scores[idx]) * 100,  # img2table expects 0-100
-                "x1": x1,
-                "y1": y1,
-                "x2": x2,
-                "y2": y2,
+                "x1": box["x1"],
+                "y1": box["y1"],
+                "x2": box["x2"],
+                "y2": box["y2"],
             })
 
         return {0: records}  # one page (page 0)
 
     def detect_lines(self, image):
-        """Group words into lines by Y coordinate.
+        """Group words into lines by Y coordinate, then by horizontal run.
+
+        Words sharing a baseline are one line; a line is split again wherever
+        the horizontal gap between neighbouring words is clearly larger than
+        the words themselves, so the columns of a two-column page never merge.
 
         Args:
             image: numpy array or a file path.
@@ -197,6 +292,7 @@ class RapidOCRWrapper:
                 {
                     "line": str,
                     "y1": int,  # top boundary of the line
+                    "y2": int,  # bottom boundary of the line
                     "x1": int,  # left boundary of the first character
                     "x2": int,  # right boundary of the last character
                     "confidence": float,
@@ -221,12 +317,16 @@ class RapidOCRWrapper:
             elif abs(y - current_y) <= tolerance:
                 current_line.append(word)
             else:
-                lines.append(self._build_line(current_line))
+                lines.extend(self._build_line(run) for run in
+                             split_line_into_columns(current_line,
+                                                     column_gap_threshold(words)))
                 current_line = [word]
                 current_y = y
 
         if current_line:
-            lines.append(self._build_line(current_line))
+            lines.extend(self._build_line(run) for run in
+                         split_line_into_columns(current_line,
+                                                 column_gap_threshold(words)))
 
         return lines
 
@@ -234,6 +334,7 @@ class RapidOCRWrapper:
         """Combine words into a single line."""
         text = " ".join(w["text"] for w in sorted(words, key=lambda w: w["box"][0][0]))
         y1 = int(min(w["box"][0][1] for w in words))
+        y2 = int(max(w["box"][2][1] for w in words))
         x1 = int(min(w["box"][0][0] for w in words))
         x2 = int(max(w["box"][2][0] for w in words))
         avg_conf = sum(w["confidence"] for w in words) / len(words)
@@ -241,6 +342,7 @@ class RapidOCRWrapper:
         return {
             "line": text,
             "y1": y1,
+            "y2": y2,
             "x1": x1,
             "x2": x2,
             "confidence": avg_conf,

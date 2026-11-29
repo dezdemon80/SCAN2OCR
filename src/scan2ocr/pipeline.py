@@ -6,7 +6,7 @@ from . import config
 from .pdf_utils import pdf_to_images, deskew, save_deskewed
 from .ocr_engine import RapidOCRWrapper
 from .table_extractor import Img2TableExtractor
-from .layout import analyze_layout, group_into_paragraphs
+from .layout import analyze_layout, filter_lines_in_tables, group_into_paragraphs
 from .html_builder import build_html
 from .docx_converter import html_to_docx
 
@@ -102,13 +102,10 @@ def convert_pdf(pdf_path, output_path=None, dpi=None, deskew_enabled=True,
             lines = ocr_engine.detect_lines(current_img)
             stats["words"] += sum(len(l.get("words", [])) for l in lines)
 
-            # Step 4: layout analysis
-            blocks = analyze_layout(lines, page_width=page_width)
-            paragraphs = group_into_paragraphs(blocks)
-            all_paragraphs.extend(paragraphs)
-            stats["blocks"] += len(paragraphs)
-
-            # Step 5: table detection
+            # Step 4: table detection, before the layout analysis, so that the
+            # words inside the table borders can be removed from the body text
+            # instead of reaching the document twice.
+            table_bboxes = []
             try:
                 table_results = table_extractor.detect_tables(current_img)
                 for tinfo in table_results:
@@ -122,10 +119,19 @@ def convert_pdf(pdf_path, output_path=None, dpi=None, deskew_enabled=True,
                         "cols": tinfo["cols"],
                     })
                     stats["tables"] += 1
+                    if tinfo.get("bbox"):
+                        table_bboxes.append(tinfo["bbox"])
             except Exception as exc:
                 if progress:
                     progress(f"Table detection failed on page {page_idx + 1}",
                              page_idx, total_pages)
+
+            # Step 5: layout analysis of the body lines only
+            body_lines = filter_lines_in_tables(lines, table_bboxes)
+            blocks = analyze_layout(body_lines, page_width=page_width)
+            paragraphs = group_into_paragraphs(blocks)
+            all_paragraphs.extend(paragraphs)
+            stats["blocks"] += len(paragraphs)
 
         # Step 6: HTML generation
         if progress:

@@ -7,10 +7,18 @@ DESTDIR ?= debian/scan2ocr
 override_dh_auto_build:
 	python3 -m compileall src/scan2ocr
 
-# Copy the files manually because of the Windows mount (perms 777)
+# Copy the files manually because of the Windows mount (perms 777).
+# The ONNX weights are not kept in the repository (see scripts/fetch-models.py),
+# so building the package requires them to have been downloaded first: failing
+# here beats shipping a package whose application cannot start.
 override_dh_install:
-	mkdir -p $(DESTDIR)/usr/share/scan2ocr/scan2ocr $(DESTDIR)/usr/bin $(DESTDIR)/usr/share/applications
+	test -f models/ch_PP-OCRv4_det_infer.onnx || { \
+		echo "models/ch_PP-OCRv4_det_infer.onnx is missing: run 'python3 scripts/fetch-models.py' before building the package"; exit 1; }
+	test -f models/rec_ru.onnx || { \
+		echo "models/rec_ru.onnx is missing: run 'python3 scripts/fetch-models.py' before building the package"; exit 1; }
+	mkdir -p $(DESTDIR)/usr/share/scan2ocr/scan2ocr $(DESTDIR)/usr/share/scan2ocr/models $(DESTDIR)/usr/bin $(DESTDIR)/usr/share/applications
 	for f in src/scan2ocr/*.py; do install -m 644 "$$f" $(DESTDIR)/usr/share/scan2ocr/scan2ocr/; done
+	for f in models/*; do install -m 644 "$$f" $(DESTDIR)/usr/share/scan2ocr/models/; done
 	install -m 755 debian/scan2ocr-cli $(DESTDIR)/usr/bin/scan2ocr
 	install -m 755 debian/scan2ocr-gui $(DESTDIR)/usr/bin/scan2ocr-gui
 	install -m 644 debian/scan2ocr.desktop $(DESTDIR)/usr/share/applications/scan2ocr.desktop

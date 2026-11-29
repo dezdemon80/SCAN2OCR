@@ -1,6 +1,49 @@
 """Page layout analysis: paragraphs, first-line indents, alignment."""
 
 
+def filter_lines_in_tables(lines, table_bboxes, margin=5):
+    """Drop the text lines that belong to a detected table.
+
+    Table detection and OCR both read the whole page, so without this filter
+    every table also reaches the document body as interleaved garbage lines.
+    A line is considered part of a table when the center of its box falls
+    inside the table borders, with a small tolerance for lines that touch a
+    border.
+
+    Args:
+        lines: list[dict] from ocr_engine.detect_lines(); "y2" is optional
+            and falls back to "y1" when a line carries no bottom boundary.
+        table_bboxes: list[dict] with the keys "x1", "y1", "x2", "y2" —
+            the bbox entries of table_extractor.detect_tables().
+        margin: pixels of tolerance added on every side of the table box.
+
+    Returns:
+        list[dict] — the body lines only, in the input order.
+    """
+    boxes = [b for b in table_bboxes if b]
+    if not boxes:
+        return list(lines)
+
+    kept = []
+    for line in lines:
+        y1 = line["y1"]
+        y2 = line.get("y2", y1)
+        cy = (y1 + y2) / 2.0
+        cx = (line["x1"] + line["x2"]) / 2.0
+
+        inside = False
+        for bbox in boxes:
+            if (bbox["x1"] - margin <= cx <= bbox["x2"] + margin and
+                    bbox["y1"] - margin <= cy <= bbox["y2"] + margin):
+                inside = True
+                break
+
+        if not inside:
+            kept.append(line)
+
+    return kept
+
+
 def analyze_layout(lines, page_width=None):
     """Analyze the position of text blocks on the page.
 
@@ -92,12 +135,14 @@ def group_into_paragraphs(blocks, y_tolerance=10):
 
     Args:
         blocks: list[dict] from analyze_layout().
-        y_tolerance: maximum vertical gap between lines of one paragraph (px).
+        y_tolerance: fallback gap threshold in pixels, used directly when the
+            page has fewer than two line gaps to measure; otherwise the page's
+            own typical gap decides.
 
     Returns:
         list[dict] — paragraphs:
             {
-                "text": str,          # joined text with \n between lines
+                "text": str,          # joined text, one space between source lines
                 "is_heading": bool,
                 "alignment": str,
                 "blocks": [blocks],   # source blocks
@@ -105,6 +150,19 @@ def group_into_paragraphs(blocks, y_tolerance=10):
     """
     if not blocks:
         return []
+
+    # Line spacing scales with the rendering DPI, so the paragraph threshold is
+    # derived from the page's own line gaps: a paragraph break is a gap clearly
+    # larger than the typical gap between lines, not a fixed number of pixels.
+    # With fewer than two gaps there is no typical gap to measure, so the
+    # absolute y_tolerance rule is used as the fallback.
+    gaps = [blocks[i]["y1"] - blocks[i - 1]["y1"] for i in range(1, len(blocks))]
+    if len(gaps) >= 2:
+        ordered = sorted(gaps)
+        median_gap = ordered[len(ordered) // 2]
+        max_gap = max(y_tolerance * 3, median_gap * 1.6)
+    else:
+        max_gap = y_tolerance * 3
 
     paragraphs = []
     current_para = [blocks[0]]
@@ -116,7 +174,7 @@ def group_into_paragraphs(blocks, y_tolerance=10):
         # Check whether a new paragraph starts here
         new_paragraph = False
 
-        if y_gap > y_tolerance * 3:
+        if y_gap > max_gap:
             # Large vertical gap — new paragraph
             new_paragraph = True
         elif block.get("is_heading") and not current_para[-1].get("is_heading"):
@@ -144,7 +202,7 @@ def group_into_paragraphs(blocks, y_tolerance=10):
 def _build_paragraph(blocks):
     """Build a paragraph object from a list of blocks."""
     text_lines = [b["text"] for b in blocks]
-    text = "\n".join(text_lines)
+    text = " ".join(text_lines)
 
     # Determine the alignment (majority of the lines)
     alignments = [b.get("alignment", "left") for b in blocks]

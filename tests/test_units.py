@@ -1,4 +1,8 @@
-"""Unit tests: config, layout, html_builder. No external dependencies."""
+"""Unit tests: config, layout, html_builder, deskew, column splitting, table filtering.
+
+The deskew tests build their pages with numpy/cv2 instead of reading a sample
+PDF, so this module needs numpy and opencv; no other test relies on them.
+"""
 
 import os
 import sys
@@ -6,12 +10,21 @@ import tempfile
 import unittest
 from unittest.mock import patch, MagicMock
 
+import numpy as np
+import cv2
+
 # Add the path to the sources
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
-from scan2ocr.config import model_paths, DPI, DET_MODEL, REC_MODEL, MODEL_DIR
-from scan2ocr.layout import analyze_layout, group_into_paragraphs
+from scan2ocr.config import (
+    model_paths, DPI, DET_MODEL, REC_MODEL, MODEL_DIR,
+    DESKEW_MIN_DEGREES, DESKEW_MAX_DEGREES, DESKEW_STEP_DEGREES,
+)
+from scan2ocr.layout import analyze_layout, filter_lines_in_tables, group_into_paragraphs
 from scan2ocr.html_builder import build_html, _escape_html, _detect_merged_cells
+from scan2ocr.pdf_utils import deskew, estimate_skew_angle
+from scan2ocr.ocr_engine import split_line_into_columns, column_gap_threshold
+from scan2ocr.table_extractor import _bbox_dict
 
 
 class ConfigTests(unittest.TestCase):
@@ -54,6 +67,12 @@ class ConfigTests(unittest.TestCase):
     def test_dpi_default(self):
         """DPI default is 300."""
         self.assertEqual(DPI, 300)
+
+    def test_deskew_knob_defaults(self):
+        """Deskew knobs default to 0.5 / 5 / 0.5 degrees."""
+        self.assertEqual(DESKEW_MIN_DEGREES, 0.5)
+        self.assertEqual(DESKEW_MAX_DEGREES, 5.0)
+        self.assertEqual(DESKEW_STEP_DEGREES, 0.5)
 
 
 class LayoutTests(unittest.TestCase):
@@ -145,8 +164,8 @@ class LayoutTests(unittest.TestCase):
         ]
         paras = group_into_paragraphs(blocks)
         self.assertEqual(len(paras), 1)
-        self.assertIn("\n", paras[0]["text"])
-        self.assertEqual(paras[0]["text"].count("\n"), 2)
+        self.assertNotIn("\n", paras[0]["text"])
+        self.assertEqual(paras[0]["text"].count(" "), 5)
 
     def test_group_into_paragraphs_break(self):
         """Large vertical gap  -  two paragraphs."""
@@ -179,6 +198,151 @@ class LayoutTests(unittest.TestCase):
         ]
         paras = group_into_paragraphs(blocks)
         self.assertEqual(paras[0]["alignment"], "left")
+
+
+class ColumnSplitTests(unittest.TestCase):
+    """Tests for the two-column line splitting in ocr_engine.
+
+    The helpers take plain RapidOCR-style word records, so no OCR engine,
+    image or model is involved.
+    """
+
+    def _word(self, text, x1, x2, y1=100):
+        """Build one word record: box corners, text and confidence."""
+        return {
+            "box": [[x1, y1], [x2, y1], [x2, y1 + 20], [x1, y1 + 20]],
+            "text": text,
+            "confidence": 0.9,
+        }
+
+    def test_split_two_columns(self):
+        """A wide gap in one baseline yields two runs, left column first."""
+        words = [
+            self._word("right2", 670, 730),
+            self._word("left1", 100, 160),
+            self._word("left2", 170, 230),
+            self._word("right1", 600, 660),
+        ]
+        runs = split_line_into_columns(words, 90)
+        self.assertEqual(len(runs), 2)
+        self.assertEqual([w["text"] for w in runs[0]], ["left1", "left2"])
+        self.assertEqual([w["text"] for w in runs[1]], ["right1", "right2"])
+
+    def test_split_single_run_without_gap(self):
+        """Ordinary word spacing keeps the line in one run."""
+        words = [
+            self._word("alpha", 100, 160),
+            self._word("beta", 175, 235),
+            self._word("gamma", 250, 310),
+        ]
+        runs = split_line_into_columns(words, 90)
+        self.assertEqual(len(runs), 1)
+        self.assertEqual([w["text"] for w in runs[0]], ["alpha", "beta", "gamma"])
+
+    def test_split_gap_exactly_at_threshold(self):
+        """A gap equal to the threshold does not start a new run."""
+        words = [self._word("a", 100, 160), self._word("b", 250, 310)]
+        self.assertEqual(len(split_line_into_columns(words, 90)), 1)
+
+    def test_split_empty_words(self):
+        """No words  -  no runs."""
+        self.assertEqual(split_line_into_columns([], 90), [])
+
+    def test_column_gap_threshold_from_median_width(self):
+        """The threshold is 1.5 times the median word width."""
+        words = [
+            self._word("a", 0, 60),
+            self._word("b", 0, 60),
+            self._word("c", 0, 200),
+        ]
+        self.assertEqual(column_gap_threshold(words), 90.0)
+
+    def test_column_gap_threshold_floor(self):
+        """Narrow words never drop the threshold below 30 pixels."""
+        words = [self._word("a", 0, 10), self._word("b", 0, 12)]
+        self.assertEqual(column_gap_threshold(words), 30.0)
+
+    def test_column_gap_threshold_no_words(self):
+        """Without words the threshold falls back to 30 pixels."""
+        self.assertEqual(column_gap_threshold([]), 30.0)
+
+
+class TableFilterTests(unittest.TestCase):
+    """Tests for dropping body lines that fall inside a detected table."""
+
+    TABLES = [{"x1": 100, "y1": 200, "x2": 900, "y2": 600}]
+
+    def _line(self, text, y1, x1, x2, y2=None):
+        """Build a line dict as detect_lines() returns it."""
+        line = {"line": text, "y1": y1, "x1": x1, "x2": x2, "confidence": 0.9}
+        if y2 is not None:
+            line["y2"] = y2
+        return line
+
+    def test_filter_drops_line_inside_table(self):
+        """A line whose center is inside the table box leaves the body."""
+        lines = [self._line("in table", 300, 200, 700, y2=330)]
+        self.assertEqual(filter_lines_in_tables(lines, self.TABLES), [])
+
+    def test_filter_keeps_line_above_table(self):
+        """A line above the table box stays in the body."""
+        lines = [self._line("above", 100, 200, 700, y2=130)]
+        self.assertEqual(len(filter_lines_in_tables(lines, self.TABLES)), 1)
+
+    def test_filter_needs_both_centers_inside(self):
+        """Horizontal center inside but vertical center outside  -  kept."""
+        lines = [self._line("left of column", 700, 500, 600, y2=730)]
+        self.assertEqual(len(filter_lines_in_tables(lines, self.TABLES)), 1)
+
+    def test_filter_margin(self):
+        """A center a few pixels past the border is still treated as inside."""
+        inside = self._line("edge", 300, 90, 104, y2=330)   # center x = 97
+        outside = self._line("past", 300, 70, 90, y2=330)   # center x = 80
+        self.assertEqual(filter_lines_in_tables([inside], self.TABLES), [])
+        self.assertEqual(len(filter_lines_in_tables([outside], self.TABLES)), 1)
+
+    def test_filter_line_without_y2(self):
+        """A line without a bottom boundary is judged by its top coordinate."""
+        lines = [self._line("no y2", 300, 200, 700)]
+        self.assertEqual(filter_lines_in_tables(lines, self.TABLES), [])
+
+    def test_filter_without_tables_keeps_everything(self):
+        """No table boxes  -  the lines are returned unchanged."""
+        lines = [self._line("one", 100, 200, 700), self._line("two", 300, 200, 700)]
+        self.assertEqual(len(filter_lines_in_tables(lines, [])), 2)
+        self.assertEqual(len(filter_lines_in_tables(lines, [None])), 2)
+
+    def test_filter_multiple_tables(self):
+        """Each table box filters its own region only."""
+        tables = [
+            {"x1": 100, "y1": 200, "x2": 400, "y2": 400},
+            {"x1": 600, "y1": 200, "x2": 900, "y2": 400},
+        ]
+        lines = [
+            self._line("left table", 300, 200, 300, y2=330),
+            self._line("right table", 300, 700, 800, y2=330),
+            self._line("body text", 500, 200, 800, y2=530),
+        ]
+        kept = filter_lines_in_tables(lines, tables)
+        self.assertEqual([l["line"] for l in kept], ["body text"])
+
+
+class TableBBoxTests(unittest.TestCase):
+    """Tests for the bbox entry added to detect_tables() results."""
+
+    def test_bbox_dict_reads_table_bbox(self):
+        """The img2table BBox fields are copied into a plain int dict."""
+        class FakeTable:
+            bbox = type("BBox", (), {"x1": 12.7, "y1": 30.0, "x2": 980.2, "y2": 640.0})()
+
+        self.assertEqual(
+            _bbox_dict(FakeTable()),
+            {"x1": 12, "y1": 30, "x2": 980, "y2": 640},
+        )
+
+    def test_bbox_dict_without_bbox(self):
+        """A table object without a bbox yields None instead of an error."""
+        self.assertIsNone(_bbox_dict(object()))
 
 
 class HtmlBuilderTests(unittest.TestCase):
@@ -269,6 +433,107 @@ class HtmlBuilderTests(unittest.TestCase):
         rs, cs = _detect_merged_cells([])
         self.assertEqual(rs, {})
         self.assertEqual(cs, {})
+
+
+class DeskewTests(unittest.TestCase):
+    """Tests for the deskew layer, on synthetic numpy/cv2 pages."""
+
+    def _text_page(self):
+        """Build a straight synthetic page: horizontal text lines on white.
+
+        Returns:
+            numpy array — a 1200x1600 grayscale page with ragged-right lines.
+        """
+        page = np.full((1600, 1200), 255, dtype=np.uint8)
+        word_widths = (150, 90, 210, 60, 130, 180)
+        y = 140
+        line = 0
+        while y < 1450:
+            x = 110
+            for k in range((line % 3) + 4):
+                width = word_widths[(line + k) % len(word_widths)]
+                page[y:y + 17, x:x + width] = 20
+                x += width + 28
+            y += 40
+            line += 1
+        return page
+
+    def _write_page(self, tmpdir, page):
+        """Write a page as PNG and return its path."""
+        path = os.path.join(tmpdir, "page.png")
+        self.assertTrue(cv2.imwrite(path, page))
+        return path
+
+    def _tilt(self, page, degrees):
+        """Rotate a page by ``degrees`` counter-clockwise on the same canvas."""
+        h, w = page.shape
+        matrix = cv2.getRotationMatrix2D((w / 2.0, h / 2.0), degrees, 1.0)
+        return cv2.warpAffine(page, matrix, (w, h), flags=cv2.INTER_CUBIC,
+                              borderMode=cv2.BORDER_CONSTANT, borderValue=255)
+
+    def test_deskew_straight_page_unchanged(self):
+        """A straight page is returned as the very same array: no resampling.
+
+        This is the regression that protects bordered table detection: any
+        rotation, however small, resamples the thin table borders away.
+        """
+        page = self._text_page()
+        with tempfile.TemporaryDirectory() as tmpdir:
+            result = deskew(self._write_page(tmpdir, page))
+        self.assertEqual(result.ndim, 2)
+        self.assertEqual(result.shape, page.shape)
+        self.assertTrue(np.array_equal(result, page))
+
+    def test_deskew_recovers_tilted_page(self):
+        """A page tilted by 2 degrees is rotated back within 0.5 degrees."""
+        page = self._text_page()
+        tilted = self._tilt(page, 2.0)
+        with tempfile.TemporaryDirectory() as tmpdir:
+            result = deskew(self._write_page(tmpdir, tilted))
+        self.assertEqual(result.shape, tilted.shape)
+        self.assertFalse(np.array_equal(result, tilted))
+        # Whatever is left of the skew must be below the no-rotate threshold.
+        residual = estimate_skew_angle(result)
+        if residual is not None:
+            self.assertLessEqual(abs(residual), 0.5)
+
+    def test_deskew_blank_page_unchanged(self):
+        """A page without ink is inconclusive and comes back untouched."""
+        page = np.full((1600, 1200), 255, dtype=np.uint8)
+        with tempfile.TemporaryDirectory() as tmpdir:
+            result = deskew(self._write_page(tmpdir, page))
+        self.assertTrue(np.array_equal(result, page))
+
+    def test_estimate_skew_angle_blank_is_none(self):
+        """The estimator reports no measurement for an empty page."""
+        page = np.full((1600, 1200), 255, dtype=np.uint8)
+        self.assertIsNone(estimate_skew_angle(page))
+
+    def test_estimate_skew_angle_straight_is_zero(self):
+        """A straight page measures 0 degrees, so deskew never rotates it."""
+        self.assertEqual(estimate_skew_angle(self._text_page()), 0.0)
+
+    def test_estimate_skew_angle_tilted_sign(self):
+        """A counter-clockwise tilt is corrected in the opposite direction."""
+        tilted = self._tilt(self._text_page(), 2.0)
+        angle = estimate_skew_angle(tilted)
+        self.assertIsNotNone(angle)
+        self.assertLess(angle, 0.0)
+        self.assertGreaterEqual(angle, -2.5)
+
+    def test_deskew_clamps_to_max_degrees(self):
+        """A 9 degree tilt is corrected by at most DESKEW_MAX_DEGREES."""
+        page = self._text_page()
+        tilted = self._tilt(page, 9.0)
+        with tempfile.TemporaryDirectory() as tmpdir:
+            result = deskew(self._write_page(tmpdir, tilted))
+        # The canvas size is preserved and the correction never exceeds the cap:
+        # the residual skew stays at least 4 degrees away from the tilt.
+        self.assertEqual(result.shape, tilted.shape)
+        self.assertFalse(np.array_equal(result, tilted))
+        residual = estimate_skew_angle(result)
+        if residual is not None:
+            self.assertGreaterEqual(abs(residual), 3.0)
 
 
 if __name__ == "__main__":

@@ -19,6 +19,7 @@ debian/debhelper-build-stamp
 # Generated output
 test_output*.docx
 *.docx
+out/
 
 # Local-only material: real scanned legal documents are never published
 samples/

@@ -40,7 +40,12 @@ class PipelineTests(unittest.TestCase):
                               0xB4, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E,
                               0x44, 0xAE, 0x42, 0x60, 0x82]))
 
-        mock_tmpdir = tempfile.mkdtemp()
+        # convert_pdf deletes the temporary directory it is handed, so the
+        # raster directory must be separate from the directory the test writes
+        # its output into; otherwise the finished .docx is removed before it
+        # can be asserted on.
+        work_dir = os.path.join(tmpdir, "pdftoppm")
+        os.makedirs(work_dir, exist_ok=True)
 
         # Mock the OCR  -  return lines
         fake_lines = []
@@ -94,6 +99,7 @@ class PipelineTests(unittest.TestCase):
             "table_extractor": mock_table_extractor,
             "html_to_docx": mock_html_to_docx,
             "tmpdir": tmpdir,
+            "work_dir": work_dir,
         }
 
     def test_convert_pdf_creates_output(self):
@@ -106,10 +112,10 @@ class PipelineTests(unittest.TestCase):
                  patch("scan2ocr.pipeline.Img2TableExtractor", return_value=mocks["table_extractor"]), \
                  patch("scan2ocr.pipeline.pdf_to_images", return_value=(
                      [os.path.join(tmpdir, "page-0.png"), os.path.join(tmpdir, "page-1.png")],
-                     tmpdir
+                     mocks["work_dir"]
                  )), \
                  patch("scan2ocr.pipeline.deskew", side_effect=lambda p: mocks["cv2"].imread(p, 0)), \
-                 patch("scan2ocr.pipeline.save_deskewed", return_value=p), \
+                 patch("scan2ocr.pipeline.save_deskewed", side_effect=lambda p: p), \
                  patch("scan2ocr.pipeline.html_to_docx", mocks["html_to_docx"]):
 
                 stats = convert_pdf(mocks["pdf_path"], os.path.join(tmpdir, "out.docx"))
@@ -130,10 +136,10 @@ class PipelineTests(unittest.TestCase):
                  patch("scan2ocr.pipeline.Img2TableExtractor", return_value=mocks["table_extractor"]), \
                  patch("scan2ocr.pipeline.pdf_to_images", return_value=(
                      [os.path.join(tmpdir, f"page-{i}.png") for i in range(3)],
-                     tmpdir
+                     mocks["work_dir"]
                  )), \
                  patch("scan2ocr.pipeline.deskew", side_effect=lambda p: mocks["cv2"].imread(p, 0)), \
-                 patch("scan2ocr.pipeline.save_deskewed", return_value=p), \
+                 patch("scan2ocr.pipeline.save_deskewed", side_effect=lambda p: p), \
                  patch("scan2ocr.pipeline.html_to_docx", mocks["html_to_docx"]):
 
                 stats = convert_pdf(mocks["pdf_path"], os.path.join(tmpdir, "multi.docx"))
@@ -151,10 +157,10 @@ class PipelineTests(unittest.TestCase):
                  patch("scan2ocr.pipeline.Img2TableExtractor", return_value=mocks["table_extractor"]), \
                  patch("scan2ocr.pipeline.pdf_to_images", return_value=(
                      [os.path.join(tmpdir, "page-0.png")],
-                     tmpdir
+                     mocks["work_dir"]
                  )), \
                  patch("scan2ocr.pipeline.deskew", side_effect=lambda p: mocks["cv2"].imread(p, 0)), \
-                 patch("scan2ocr.pipeline.save_deskewed", return_value=p), \
+                 patch("scan2ocr.pipeline.save_deskewed", side_effect=lambda p: p), \
                  patch("scan2ocr.pipeline.html_to_docx", mocks["html_to_docx"]):
 
                 stats = convert_pdf(mocks["pdf_path"], os.path.join(tmpdir, "with_tbl.docx"))
@@ -195,7 +201,7 @@ class PipelineTests(unittest.TestCase):
                  patch("scan2ocr.pipeline.Img2TableExtractor", return_value=mocks["table_extractor"]), \
                  patch("scan2ocr.pipeline.pdf_to_images", return_value=(
                      [os.path.join(tmpdir, "page-0.png")],
-                     tmpdir
+                     mocks["work_dir"]
                  )), \
                  patch("scan2ocr.pipeline.html_to_docx", mocks["html_to_docx"]):
 
@@ -219,10 +225,10 @@ class PipelineTests(unittest.TestCase):
                  patch("scan2ocr.pipeline.Img2TableExtractor", return_value=mocks["table_extractor"]), \
                  patch("scan2ocr.pipeline.pdf_to_images", return_value=(
                      [os.path.join(tmpdir, f"page-{i}.png") for i in range(2)],
-                     tmpdir
+                     mocks["work_dir"]
                  )), \
                  patch("scan2ocr.pipeline.deskew", side_effect=lambda p: mocks["cv2"].imread(p, 0)), \
-                 patch("scan2ocr.pipeline.save_deskewed", return_value=p), \
+                 patch("scan2ocr.pipeline.save_deskewed", side_effect=lambda p: p), \
                  patch("scan2ocr.pipeline.html_to_docx", mocks["html_to_docx"]):
 
                 convert_pdf(mocks["pdf_path"], os.path.join(tmpdir, "progress.docx"),
@@ -246,10 +252,10 @@ class PipelineTests(unittest.TestCase):
                  patch("scan2ocr.pipeline.Img2TableExtractor", return_value=mocks["table_extractor"]), \
                  patch("scan2ocr.pipeline.pdf_to_images", return_value=(
                      [os.path.join(tmpdir, "page-0.png")],
-                     tmpdir
+                     mocks["work_dir"]
                  )), \
                  patch("scan2ocr.pipeline.deskew", side_effect=lambda p: mocks["cv2"].imread(p, 0)), \
-                 patch("scan2ocr.pipeline.save_deskewed", return_value=p), \
+                 patch("scan2ocr.pipeline.save_deskewed", side_effect=lambda p: p), \
                  patch("scan2ocr.pipeline.html_to_docx", mocks["html_to_docx"]):
 
                 stats = convert_pdf(pdf_path)
@@ -267,10 +273,10 @@ class PipelineTests(unittest.TestCase):
                  patch("scan2ocr.pipeline.Img2TableExtractor", return_value=mocks["table_extractor"]), \
                  patch("scan2ocr.pipeline.pdf_to_images", return_value=(
                      [os.path.join(tmpdir, "page-0.png")],
-                     tmpdir
+                     mocks["work_dir"]
                  )), \
                  patch("scan2ocr.pipeline.deskew", side_effect=lambda p: mocks["cv2"].imread(p, 0)), \
-                 patch("scan2ocr.pipeline.save_deskewed", return_value=p), \
+                 patch("scan2ocr.pipeline.save_deskewed", side_effect=lambda p: p), \
                  patch("scan2ocr.pipeline.html_to_docx", mocks["html_to_docx"]):
 
                 stats = convert_pdf(mocks["pdf_path"], os.path.join(tmpdir, "stats.docx"))

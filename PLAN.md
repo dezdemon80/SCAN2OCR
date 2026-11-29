@@ -77,12 +77,25 @@ On this Windows host `rapidocr` and `cv2` are not importable (Python 3.15.2), so
 - Chosen route: push code only, models installed by `scripts/fetch-models.py`. 39 blobs on GitHub; no `samples/`, no binaries, no build artifacts.
 - The token is not stored anywhere in the repo (verified by a secret sweep); it must be revoked in GitHub settings by the account owner.
 
-### [ ] 6. Build and test on WSL (Astra) — **start WSL only here**
+### [x] 6. Build and test on WSL (Astra)
 
-- `dpkg-buildpackage -b` in WSL ext4, `dpkg -i scan2ocr_*.deb`.
-- Run the pipeline on a sample PDF and compare Russian recognition quality against the old Chinese model.
-- Run `python -m pytest tests/` — this is the first place the unit tests actually execute.
-- This stage also settles the one open question: the recognizer's class count (850 dictionary entries + `blank` + space = 852) against the Medium model's real output dimension. It is consistent by provenance with the PaddleX export, but was not machine-verified on Windows.
+- WSL Debian 13 (trixie) verified live: Python 3.13.5, pandoc 3.1.11, poppler 25.03, `rapidocr`/`cv2`/`img2table` importable. Working copy `/root/scan2ocr-build` (ext4), rebuilt from the Windows tree after purging the leftovers of the previous project (`dpkg --purge scan2ocr`, `/opt/scan2ocr` removed).
+- **First real execution of the test suite: 47 passed** (0 failed) after the fixes listed below. Before this, the tests had never been run anywhere.
+- Two genuine bugs found by that first run and fixed: `_escape_html(None)` crashed on empty table cells, and the paragraph gap rule was absolute pixels (`> 30 px`), which fragmented every paragraph at 300 dpi where line spacing is 40-55 px. The threshold is now derived from the page's own median line gap (`group_into_paragraphs`).
+- End-to-end verified on the real sample: `samples/Scan_20261124_151629.pdf` -> `out/scan.docx`, **6 pages, 38 blocks, 2 tables, 360 words**, ~2.5 min at 300 dpi. The Russian body text is clean; the earlier Chinese-model garbage is gone.
+- Verifier scripts added for inspecting output without Word: `scripts/dump-docx.py` (docx -> text, marks `<w:br/>` as `<BR>`), `scripts/check-docx-xml.py`, `scripts/analyze-breaks.py`, `scripts/dup-words.py`. They read `word/document.xml` directly because `python-docx` is not installed and `docx_converter.py` writes OOXML through `pandoc`.
+- Note on measurement errors caught during that inspection: an early version of `dump-docx.py` treated self-closing `<w:t/>` as an opener, which manufactured two fake defects ("raw OOXML leaked into text", "tables duplicated in the dump"). `check-docx-xml.py` now reports `leaked=0`; the only real duplication is the one described in stage 7.
+- Open item not yet done: `dpkg-buildpackage -b` / `dpkg -i` of the `.deb` in WSL, and machine verification of the recognizer's class count (852) against the Medium model's output dimension.
+
+### [ ] 7. Layout fixes (post-OCR quality)
+
+Confirmed by reading `out/scan2.txt` (the docx text dump) after stage 6:
+
+- **[x] Paragraph lines joined without spaces.** `layout._build_paragraph` joined source lines with `"\n"`, which `html_builder` turned into `<br>`, so 109 line breaks lost their space in any text extraction. `analyze-breaks.py` attributed 0 joins to OCR (`joined_words_inside_line=0`) — the OCR text was clean. Fixed: lines are joined with a single space; re-run gives `soft_breaks=0, missing_space_across_break=0`. `tests/test_units.py::test_group_into_paragraphs_multiple` asserted the old `"\n"` contract and was updated to assert the space join.
+- **[ ] Table text duplicated into the body.** `pipeline.py` runs `detect_lines` over the whole page and `detect_tables` separately, and never excludes words inside a table region from the body lines, so each table appears twice: once as interleaved garbage (dump line 22 mixes a table header with its cells), once as a real table. Needs `table_extractor.detect_tables` to expose a bbox and `pipeline` to detect tables before layout and drop body lines whose centre falls inside one.
+- **[ ] Two-column blocks interleaved.** `ocr_engine.detect_lines` groups words by Y (10 px tolerance) and `_build_line` sorts them by X, so the left and right columns of a page share one "line" (dump line 17 merges both parties' contact details into a single line). Needs a horizontal-gap split into column runs.
+
+Both open items are code changes in `pipeline.py`, `table_extractor.py`, `ocr_engine.py` and `tests/test_units.py`, delegated to one subagent.
 
 ## Data policy
 
