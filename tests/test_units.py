@@ -20,10 +20,16 @@ from scan2ocr.config import (
     model_paths, DPI, DET_MODEL, REC_MODEL, MODEL_DIR,
     DESKEW_MIN_DEGREES, DESKEW_MAX_DEGREES, DESKEW_STEP_DEGREES,
 )
-from scan2ocr.layout import analyze_layout, filter_lines_in_tables, group_into_paragraphs
+from scan2ocr.layout import (
+    analyze_layout, filter_lines_in_tables, group_into_paragraphs,
+    column_gutters, reorder_two_column_runs,
+    is_marker_only_text, merge_orphan_marker_paragraphs,
+)
 from scan2ocr.html_builder import build_html, _escape_html, _detect_merged_cells
 from scan2ocr.pdf_utils import deskew, estimate_skew_angle
-from scan2ocr.ocr_engine import split_line_into_columns, column_gap_threshold
+from scan2ocr.ocr_engine import (
+    split_line_into_columns, column_gap_threshold, find_column_split_offsets,
+)
 from scan2ocr.table_extractor import _bbox_dict
 
 
@@ -199,6 +205,80 @@ class LayoutTests(unittest.TestCase):
         paras = group_into_paragraphs(blocks)
         self.assertEqual(paras[0]["alignment"], "left")
 
+    # --- Two-column reading order ---------------------------------------
+    # The line detector emits the left and the right header column as separate
+    # records on the same baseline, while body lines are single full-width
+    # records, so the reordering works on plain block dicts.
+
+    def _blk(self, text, y1, x1, x2):
+        """Build one layout block without a bottom coordinate."""
+        return {"text": text, "y1": y1, "x1": x1, "x2": x2,
+                "is_heading": False, "alignment": "left"}
+
+    def test_reorder_two_column_runs_left_column_first(self):
+        """A run of four blocks in two columns  -  left column, then right."""
+        blocks = [
+            self._blk("L1", 100, 100, 400),
+            self._blk("R1", 100, 700, 1000),
+            self._blk("L2", 130, 100, 400),
+            self._blk("R2", 130, 700, 1000),
+        ]
+        result = reorder_two_column_runs(blocks, 60)
+        self.assertEqual([b["text"] for b in result], ["L1", "L2", "R1", "R2"])
+
+    def test_group_into_paragraphs_two_column_header(self):
+        """A two-column header  -  one paragraph read column by column."""
+        blocks = [
+            self._blk("L1", 100, 100, 400),
+            self._blk("R1", 100, 700, 1000),
+            self._blk("L2", 130, 100, 400),
+            self._blk("R2", 130, 700, 1000),
+        ]
+        paras = group_into_paragraphs(blocks)
+        self.assertEqual(len(paras), 1)
+        self.assertEqual(paras[0]["text"], "L1 L2 R1 R2")
+
+    def test_column_gutters_full_width_block_prevents_split(self):
+        """A full-width block spans the gutter  -  single cluster, no split."""
+        blocks = [
+            self._blk("L1", 100, 100, 400),
+            self._blk("R1", 100, 700, 1000),
+            self._blk("W1", 130, 100, 1000),
+            self._blk("L2", 160, 100, 400),
+            self._blk("R2", 160, 700, 1000),
+        ]
+        self.assertEqual(column_gutters(blocks, 60), [])
+        result = reorder_two_column_runs(blocks, 60)
+        self.assertEqual([b["text"] for b in result],
+                         ["L1", "R1", "W1", "L2", "R2"])
+
+    def test_column_gutters_narrow_gap_is_not_a_gutter(self):
+        """A gap narrower than min_gutter does not split the columns."""
+        blocks = [
+            self._blk("A", 100, 100, 400),
+            self._blk("B", 100, 450, 700),
+        ]
+        self.assertEqual(column_gutters(blocks, 60), [])
+        result = reorder_two_column_runs(blocks, 60)
+        self.assertEqual([b["text"] for b in result], ["A", "B"])
+
+    def test_reorder_two_column_runs_single_column_identity(self):
+        """Blocks without a two-column structure keep their exact order."""
+        blocks = [
+            self._blk("A", 100, 100, 900),
+            self._blk("B", 130, 100, 950),
+            self._blk("C", 160, 100, 800),
+            self._blk("D", 190, 100, 900),
+        ]
+        result = reorder_two_column_runs(blocks, 60)
+        self.assertEqual([b["text"] for b in result], ["A", "B", "C", "D"])
+
+    def test_reorder_two_column_runs_empty_and_single(self):
+        """An empty list and a single block are returned unchanged."""
+        self.assertEqual(reorder_two_column_runs([], 60), [])
+        single = [self._blk("A", 100, 100, 400)]
+        self.assertEqual(reorder_two_column_runs(single, 60), single)
+
 
 class ColumnSplitTests(unittest.TestCase):
     """Tests for the two-column line splitting in ocr_engine.
@@ -281,6 +361,92 @@ class ColumnSplitTests(unittest.TestCase):
         self.assertEqual(len(split_line_into_columns(words, threshold)), 2)
 
 
+class ColumnSplitOffsetTests(unittest.TestCase):
+    """Tests for the pixel-level gutter finder in ocr_engine.
+
+    The crops are built with numpy and drawn with dark rectangles, so only
+    geometry matters; no OCR engine, model or real page is involved.
+    """
+
+    def _crop(self, width, height=40):
+        """Blank white crop of the given size."""
+        return np.full((height, width), 255, dtype=np.uint8)
+
+    def _draw(self, crop, x1, x2, value=20):
+        """Paint a dark rectangle over the columns x1..x2-1."""
+        crop[:, x1:x2] = value
+        return crop
+
+    def test_no_whitespace_run_returns_nothing(self):
+        """Ink across the whole width  -  no gutter, no offsets."""
+        crop = self._draw(self._crop(200), 0, 100)
+        crop = self._draw(crop, 100, 200)
+        self.assertEqual(find_column_split_offsets(crop, 40), [])
+
+    def test_one_wide_run_returns_centre_offset(self):
+        """A 60 column gutter with min_gap 40  -  one offset at its centre."""
+        crop = self._draw(self._crop(300), 0, 100)
+        crop = self._draw(crop, 160, 300)
+        self.assertEqual(find_column_split_offsets(crop, 40), [130])
+
+    def test_run_narrower_than_min_gap_returns_nothing(self):
+        """A 30 column gap below the 40 pixel threshold is an inter-word gap."""
+        crop = self._draw(self._crop(300), 0, 100)
+        crop = self._draw(crop, 130, 300)
+        self.assertEqual(find_column_split_offsets(crop, 40), [])
+
+    def test_multiple_runs_return_sorted_offsets(self):
+        """Two gutters  -  both offsets, left to right."""
+        crop = self._draw(self._crop(260), 0, 50)
+        crop = self._draw(crop, 100, 150)
+        crop = self._draw(crop, 200, 260)
+        self.assertEqual(find_column_split_offsets(crop, 40), [75, 175])
+
+    def test_flat_crop_returns_nothing(self):
+        """A blank crop has no columns to separate, in either polarity."""
+        blank = self._crop(300)
+        self.assertEqual(find_column_split_offsets(blank, 40), [])
+        self.assertEqual(find_column_split_offsets(np.zeros((40, 300), np.uint8), 40), [])
+
+    def test_single_noise_column_does_not_break_a_gutter(self):
+        """One stray ink pixel inside a wide gutter still splits it."""
+        crop = self._draw(self._crop(300), 0, 100)
+        crop = self._draw(crop, 160, 300)
+        crop[20, 125] = 20
+        self.assertEqual(find_column_split_offsets(crop, 40), [130])
+
+    def test_color_crop_is_accepted(self):
+        """A 3-channel BGR crop is binarized the same way as a grayscale one."""
+        crop = self._draw(self._crop(300), 0, 100)
+        crop = self._draw(crop, 160, 300)
+        color = cv2.cvtColor(crop, cv2.COLOR_GRAY2BGR)
+        self.assertEqual(find_column_split_offsets(color, 40), [130])
+
+    def test_blank_margins_are_not_gutters(self):
+        """Wide blank margins at the crop edges never become split points.
+
+        A detector box normally carries a blank left margin; cutting there
+        would yield an empty sliver and, because that sliver re-recognizes to
+        nothing, veto the whole re-cut of a genuinely two-column box.
+        """
+        crop = self._draw(self._crop(400), 60, 160)
+        crop = self._draw(crop, 240, 340)
+        # 60 px left margin, 80 px gutter, 60 px right margin
+        self.assertEqual(find_column_split_offsets(crop, 40), [200])
+
+    def test_ink_only_in_the_middle_returns_nothing(self):
+        """Ink surrounded by blank margins has no interior gutter."""
+        crop = self._draw(self._crop(400), 150, 250)
+        self.assertEqual(find_column_split_offsets(crop, 40), [])
+
+    def test_noise_only_crop_returns_nothing(self):
+        """A crop whose columns hold at most one stray pixel has no ink."""
+        crop = self._crop(400)
+        crop[10, 5] = 20
+        crop[30, 300] = 20
+        self.assertEqual(find_column_split_offsets(crop, 40), [])
+
+
 class TableFilterTests(unittest.TestCase):
     """Tests for dropping body lines that fall inside a detected table."""
 
@@ -357,6 +523,68 @@ class TableBBoxTests(unittest.TestCase):
     def test_bbox_dict_without_bbox(self):
         """A table object without a bbox yields None instead of an error."""
         self.assertIsNone(_bbox_dict(object()))
+
+
+class MarkerMergeTests(unittest.TestCase):
+    """Tests for folding orphaned list markers back into their paragraph."""
+
+    def test_is_marker_only_text_accepts_markers(self):
+        """Bare numbers and dotted markers count as markers."""
+        for text in ("2", "2.", "2)", "2.1", "12.3.4", " 7 "):
+            self.assertTrue(is_marker_only_text(text), text)
+
+    def test_is_marker_only_text_rejects_words(self):
+        """Anything carrying a word, or an over-long digit run, is not a marker."""
+        for text in ("2 items", "Item 2", "100000", "a.b", ""):
+            self.assertFalse(is_marker_only_text(text), text)
+
+    def test_marker_paragraph_prepends_to_next(self):
+        """A marker-only paragraph is prepended to the paragraph below it."""
+        paras = [
+            {"text": "Intro paragraph", "blocks": [{"text": "Intro paragraph"}]},
+            {"text": "2.", "blocks": [{"text": "2."}]},
+            {"text": "Item text", "blocks": [{"text": "Item text"}]},
+        ]
+        merged = merge_orphan_marker_paragraphs(paras)
+        self.assertEqual(len(merged), 2)
+        self.assertEqual(merged[1]["text"], "2. Item text")
+        self.assertEqual([b["text"] for b in merged[1]["blocks"]], ["2.", "Item text"])
+
+    def test_trailing_marker_appends_to_last(self):
+        """A marker with nothing below it joins the paragraph before it."""
+        paras = [
+            {"text": "Item text", "blocks": [{"text": "Item text"}]},
+            {"text": "3", "blocks": [{"text": "3"}]},
+        ]
+        merged = merge_orphan_marker_paragraphs(paras)
+        self.assertEqual(len(merged), 1)
+        self.assertEqual(merged[0]["text"], "Item text 3")
+
+    def test_marker_only_paragraphs_only_kept(self):
+        """A page of nothing but markers keeps them as they are."""
+        paras = [{"text": "1", "blocks": [{"text": "1"}]}]
+        self.assertEqual(merge_orphan_marker_paragraphs(paras), paras)
+
+    def test_group_into_paragraphs_folds_marker(self):
+        """End to end: a marker separated by a paragraph gap is folded in."""
+        blocks = [
+            {"text": "First paragraph line one", "y1": 200, "x1": 200, "x2": 900,
+             "is_heading": False, "alignment": "left"},
+            {"text": "First paragraph line two", "y1": 240, "x1": 200, "x2": 900,
+             "is_heading": False, "alignment": "left"},
+            {"text": "First paragraph line three", "y1": 280, "x1": 200, "x2": 900,
+             "is_heading": False, "alignment": "left"},
+            {"text": "2.", "y1": 700, "x1": 200, "x2": 240,
+             "is_heading": False, "alignment": "left"},
+            {"text": "Second paragraph line one", "y1": 740, "x1": 200, "x2": 900,
+             "is_heading": False, "alignment": "left"},
+            {"text": "Second paragraph line two", "y1": 780, "x1": 200, "x2": 900,
+             "is_heading": False, "alignment": "left"},
+        ]
+        paras = group_into_paragraphs(blocks)
+        self.assertEqual(len(paras), 2)
+        self.assertEqual(paras[1]["text"],
+                         "2. Second paragraph line one Second paragraph line two")
 
 
 class HtmlBuilderTests(unittest.TestCase):

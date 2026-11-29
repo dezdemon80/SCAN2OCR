@@ -74,6 +74,67 @@ def column_gap_threshold(words):
     return max(30.0, 2.0 * median(heights))
 
 
+def find_column_split_offsets(crop, min_gap):
+    """Locate the vertical whitespace gutters inside one detector box.
+
+    RapidOCR's detector returns line-level boxes, and on a two-column page one
+    box can straddle the blank gutter between the columns. Before the text
+    is ever grouped by Y coordinate, the recognizer has already read both
+    columns as one string and interleaved them, so the cut has to be found in
+    the pixels of the box itself. This helper works on the crop alone: it
+    binarizes it, counts the ink in every column and reports the centre of each
+    blank run that is at least ``min_gap`` columns wide.
+
+    Args:
+        crop: numpy array — a grayscale, BGR or binary crop of one detector box.
+        min_gap: int — minimum width in pixels of a blank run that counts as a
+            column gutter. Ordinary inter-word gaps at 300 dpi are 15-25 px,
+            so the caller passes a threshold well above them.
+
+    Returns:
+        list[int] — the centre x of every qualifying blank run, in crop
+        coordinates, left to right. An empty list when the crop carries no ink,
+        when every column carries ink, or when no blank run is wide enough.
+        Blank margins to the left of the first and to the right of the last
+        inked column are never reported: they are page margin, not a gutter.
+    """
+    if crop is None or getattr(crop, "size", 0) == 0 or min_gap < 1:
+        return []
+
+    gray = crop if crop.ndim == 2 else cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY)
+
+    # Otsu keeps the helper usable for both a grayscale scan crop and a hand-made
+    # 0/255 binary array; THRESH_BINARY_INV puts the ink on white.
+    _, binary = cv2.threshold(gray, 0, 255, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)
+
+    # One stray pixel in a column (resampling noise) still belongs to a gutter,
+    # so "ink" means more than one dark pixel in the column.
+    ink_per_column = np.count_nonzero(binary, axis=0)
+    ink = ink_per_column > 1
+    if not ink.any():
+        # A crop without real ink has no columns to separate.
+        return []
+
+    # The blank margins left and right of the ink are not gutters: cutting at
+    # their centre would produce an empty sliver and veto the whole cut, which
+    # is exactly what a detector box with a blank left margin looks like. Only
+    # blank runs strictly between the first and the last inked column count.
+    first = int(np.flatnonzero(ink)[0])
+    last = int(np.flatnonzero(ink)[-1])
+
+    offsets = []
+    run_start = None
+    for x in range(first, last + 1):
+        if not bool(ink[x]):
+            if run_start is None:
+                run_start = x
+        elif run_start is not None:
+            if x - run_start >= min_gap:
+                offsets.append((run_start + x) // 2)
+            run_start = None
+    return offsets
+
+
 class RapidOCRWrapper:
     """Wrapper around RapidOCR, used by img2table and by the layout analysis.
 
@@ -105,6 +166,10 @@ class RapidOCRWrapper:
         self.params = params
 
         self._engine = None
+        # Lazily built recognition-only engine, used to re-read the sub-crops
+        # of an over-wide detector box (see _split_record). Built once per
+        # wrapper instance because loading the recognizer is the expensive part.
+        self._rec_engine = None
 
     @staticmethod
     def _repoint(params, model_dir):
@@ -170,6 +235,101 @@ class RapidOCRWrapper:
             img, max(config.REC_IMG_WIDTH / float(height), 1.5 * ratio)
         )
 
+    def _get_rec_engine(self):
+        """Return the cached recognition-only engine used for re-cut crops.
+
+        ``RapidOCRWrapper(use_det=False)`` runs the recognizer on the whole
+        image it is given, which is exactly what a crop of one detector box
+        needs; its ``_get_engine`` applies the same ``_widen_recognizer`` patch,
+        so the re-read uses the identical Cyrillic model and canvas width.
+        """
+        if self._rec_engine is None:
+            self._rec_engine = RapidOCRWrapper(model_dir=self.model_dir, use_det=False)
+        return self._rec_engine
+
+    def _split_record(self, record, img):
+        """Re-cut one over-wide detector box into per-column sub-records.
+
+        Returns:
+            list[dict] — the sub-records with boxes remapped to page
+            coordinates, or an empty list when the box must be kept as it is
+            (too narrow to hold two columns, no qualifying gutter, a sub-crop
+            too narrow to be a text column, or a re-recognition that produced
+            no usable text).
+
+        Args:
+            record: dict — one record as produced by ``detect``.
+            img: numpy array — the page image the record belongs to.
+        """
+        if img is None or getattr(img, "ndim", 0) < 2:
+            return []
+
+        pts = np.asarray(record["box"], dtype=np.float32)
+        x1 = max(0, int(np.floor(pts[:, 0].min())))
+        x2 = min(int(img.shape[1]), int(np.ceil(pts[:, 0].max())))
+        y1 = max(0, int(np.floor(pts[:, 1].min())))
+        y2 = min(int(img.shape[0]), int(np.ceil(pts[:, 1].max())))
+        width = x2 - x1
+        height = y2 - y1
+        if width < 4 or height < 4:
+            return []
+
+        # The gutter threshold tracks the line's own height, and it has to be
+        # twice the height, not one: measured over both samples, a threshold of
+        # ``max(30, height)`` fires on 12 records whose "gutters" are 41-82 px
+        # wide inter-word gaps in justified body text and in table cells, and
+        # the re-read then interleaves the fragments (the Scan sample gained 13
+        # duplicated words). The real column gutter of the presentment header
+        # is 308 px on a 55 px line, so 2.0 * height separates the two cases
+        # with a wide margin, and it matches ``column_gap_threshold`` in
+        # layout.py, which the paragraph layer already cut these columns by.
+        min_gap = max(30, 2 * height)
+        if width < 2 * min_gap:
+            # Too narrow to contain a gutter plus two columns of text.
+            return []
+
+        # Vertical padding keeps ascenders and descenders inside the crop; the
+        # detector box is usually tight against the glyphs.
+        pad_y = max(2, int(round(0.10 * height)))
+        crop_y1 = max(0, y1 - pad_y)
+        crop_y2 = min(int(img.shape[0]), y2 + pad_y)
+        crop = img[crop_y1:crop_y2, x1:x2]
+
+        offsets = find_column_split_offsets(crop, min_gap)
+        if not offsets:
+            return []
+
+        # A column narrower than one average glyph (about half the line height)
+        # is a sliver, not a text column: refuse the whole cut rather than drop
+        # part of the line.
+        min_sub_width = max(10, int(round(0.5 * height)))
+        bounds = [0] + offsets + [width]
+        if any(b - a < min_sub_width for a, b in zip(bounds, bounds[1:])):
+            return []
+
+        rec_engine = self._get_rec_engine()
+        sub_records = []
+        for a, b in zip(bounds, bounds[1:]):
+            sub_x1 = x1 + a
+            sub_x2 = x1 + b
+            sub_crop = img[crop_y1:crop_y2, sub_x1:sub_x2]
+            found = rec_engine.detect(sub_crop)
+            usable = [item for item in found if str(item["text"]).strip()]
+            if not usable:
+                # One column came back empty: keeping the original record is
+                # safer than publishing half of the line.
+                return []
+            for item in usable:
+                sub_box = [[int(px) + sub_x1, int(py) + crop_y1]
+                           for px, py in item["box"]]
+                sub_records.append({
+                    "box": sub_box,
+                    "text": item["text"],
+                    "confidence": item["confidence"],
+                })
+
+        return sub_records
+
     def detect(self, image):
         """Recognize text on an image.
 
@@ -190,14 +350,25 @@ class RapidOCRWrapper:
             img = image
 
         engine = self._get_engine()
-        result = engine(img)  # RapidOCROutput with attributes .boxes, .txts, .scores
+        result = engine(img)  # RapidOCROutput with .boxes/.txts/.scores, or TextRecOutput
 
-        if result.boxes is None or len(result.boxes) == 0:
+        if result.txts is None or len(result.txts) == 0:
             return []
 
+        # TextRecOutput (use_det=False) has no ``boxes`` field at all, so the
+        # attribute must be read defensively rather than assumed present.
+        boxes = getattr(result, "boxes", None)
+        if boxes is None or len(boxes) == 0:
+            # Recognition-only mode returns .txts and .scores but no boxes: the
+            # recognizer saw exactly one image, the one handed over, so its box
+            # is the whole image. Synthesizing it keeps the documented record
+            # shape and lets the caller remap coordinates into page space.
+            height, width = img.shape[0], img.shape[1]
+            boxes = [[[0, 0], [width, 0], [width, height], [0, height]]]
+
         records = []
-        for i in range(len(result.boxes)):
-            box = result.boxes[i]
+        for i in range(len(boxes)):
+            box = boxes[i]
             text = result.txts[i]
             confidence = result.scores[i]
 
@@ -211,7 +382,40 @@ class RapidOCRWrapper:
                 "text": str(text),
                 "confidence": float(confidence),
             })
+
+        # The detector-box re-cut only makes sense for a detection pass: with
+        # use_det=False the single box already is the crop that was handed over,
+        # so re-splitting it would cut a deliberately supplied text line.
+        if self.use_det:
+            records = self._resplit_wide_records(records, img)
         return records
+
+    def _resplit_wide_records(self, records, img):
+        """Replace every detector box that straddles a column gutter.
+
+        A line-level box that spans the blank gutter of a two-column page is
+        recognized as one string with the two columns interleaved, and no
+        later Y-grouping or horizontal-run splitting can undo that damage
+        because the text is already mixed. Cutting the box in the pixel domain
+        and re-recognizing the halves keeps the two columns apart from the
+        start.
+
+        Args:
+            records: list[dict] — records as produced by ``detect``.
+            img: numpy array — the page image the records belong to.
+
+        Returns:
+            list[dict] — the same records, with some of them replaced by the
+            sub-records of their crop; order is preserved.
+        """
+        result = []
+        for record in records:
+            sub_records = self._split_record(record, img)
+            if sub_records:
+                result.extend(sub_records)
+            else:
+                result.append(record)
+        return result
 
     def detect_as_img2table(self, image):
         """Recognize and return results in the format OCRData for img2table.
@@ -220,6 +424,11 @@ class RapidOCRWrapper:
         groups records by ``parent`` and joins the groups with newlines, so a
         stable line id is what keeps multi-line cells readable instead of
         collapsing every word of a cell onto one line.
+
+        Note: this path deliberately does NOT get the detector-box re-cut that
+        ``detect`` performs. Table cells are single-column by construction, so
+        the two-column defect stage 8 targets is out of scope here and img2table
+        keeps seeing the raw detector records.
 
         Args:
             image: numpy array (BGR) or a file path.
