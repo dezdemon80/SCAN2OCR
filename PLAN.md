@@ -204,3 +204,12 @@ README.
   and all md5sums.
 - STILL OPEN: first real `dpkg -i` / `apt install ./…` on Astra 1.7 SE —
   structurally verified, not dpkg-verified.
+
+CRLF incident (2026-12-01): the installed wrappers died with
+`/bin/sh^M: bad interpreter`. The Windows working tree had
+`core.autocrlf=true` and `debian/*` lacked an eol attribute, so the
+tarball/deb packed CRLF copies even though every git blob was LF.
+Fixed: `.gitattributes` now forces `eol=lf` for all text (incl.
+`debian/*`), `build_deb_manual.py` strips CRLF from text members, and
+`install-astra.sh` installs wrappers through sed that deletes CR at
+end of line.

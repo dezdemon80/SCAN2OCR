@@ -40,8 +40,14 @@ cp -R models "$APP/models"
 cp -R vendor "$APP/vendor"
 find "$APP" -name "__pycache__" -type d -exec rm -rf {} + 2>/dev/null || true
 
-install -m 755 debian/scan2ocr-cli /usr/bin/scan2ocr
-install -m 755 debian/scan2ocr-gui /usr/bin/scan2ocr-gui
-install -m 644 debian/scan2ocr.desktop /usr/share/applications/scan2ocr.desktop
+# Strip CR before installing: files edited on a Windows working tree
+# (core.autocrlf) may still carry \r, and `/bin/sh\r` in a shebang makes
+# the kernel reject the interpreter ("bad interpreter: No such file").
+strip_cr() {
+    sed 's/\r$//' "$1" > "$2.tmp" && install -m "$3" "$2.tmp" "$2" && rm -f "$2.tmp"
+}
+strip_cr debian/scan2ocr-cli /usr/bin/scan2ocr 755
+strip_cr debian/scan2ocr-gui /usr/bin/scan2ocr-gui 755
+strip_cr debian/scan2ocr.desktop /usr/share/applications/scan2ocr.desktop 644
 
 echo "installed -> $APP; try: scan2ocr --help"

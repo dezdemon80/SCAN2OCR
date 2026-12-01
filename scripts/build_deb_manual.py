@@ -46,6 +46,13 @@ def root_info(name, arc_type, mode, size=0):
     return ti
 
 
+def norm_text(body):
+    """Ship LF endings: a Windows working tree (core.autocrlf) gives
+    text files CRLF, and `/bin/sh\\r` in a wrapper shebang makes the
+    kernel reject the interpreter on Linux."""
+    return body.replace(b"\r\n", b"\n")
+
+
 def add_tree(tar, src_root, arc_prefix, arc_files):
     for dirpath, dirnames, filenames in os.walk(src_root):
         dirnames[:] = sorted(d for d in dirnames if d not in SKIP_DIRS)
@@ -60,6 +67,8 @@ def add_tree(tar, src_root, arc_prefix, arc_files):
                 mode = 0o644
             with open(full, "rb") as f:
                 body = f.read()
+            if fn.endswith((".py", ".sh")):
+                body = norm_text(body)
             tar.addfile(root_info(arc_dir + "/" + fn, tarfile.REGTYPE, mode, len(body)),
                         io.BytesIO(body))
             arc_files[arc_dir + "/" + fn] = hashlib.md5(body).hexdigest()
@@ -87,7 +96,7 @@ def main():
         parents = set()
         for arc, (rel, mode) in sorted(singles.items()):
             with open(os.path.join(REPO, rel.replace("/", os.sep)), "rb") as f:
-                body = f.read()
+                body = norm_text(f.read())
             parts = arc.split("/")[:-1]
             for i in range(1, len(parts) + 1):
                 p = "/".join(parts[:i])

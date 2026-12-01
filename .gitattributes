@@ -1,5 +1,11 @@
-# Keep line endings as committed.
+# Keep line endings as committed: everything ships to Linux, and a
+# Windows working tree with CRLF produced /usr/bin/scan2ocr wrappers
+# whose shebang read `/bin/sh^M` (field incident on Astra 1.7 SE).
+* text=auto eol=lf
+debian/* text eol=lf
 *.sh text eol=lf
 *.py text eol=lf
 *.yml text eol=lf
-*.md text
+*.md text eol=lf
+*.onnx binary
+*.whl binary
