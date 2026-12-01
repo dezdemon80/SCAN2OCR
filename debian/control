@@ -8,12 +8,16 @@ Homepage: https://example.com/scan2ocr
 
 Package: scan2ocr
 Architecture: all
-Depends: ${misc:Depends}, python3 (>= 3.7), python3-tk, poppler-utils, pandoc, libgl1, libglib2.0-0
-Recommends: python3-numpy
+Depends: ${misc:Depends}, python3.11, poppler-utils, pandoc, libgl1, libglib2.0-0
 Description: Recognize scanned documents into DOCX
  Extracts pages from a PDF (pdftoppm), corrects page skew,
- recognizes text with RapidOCR (.onnx models from /opt/scan2ocr/models/),
+ recognizes text with RapidOCR (.onnx models from /usr/share/scan2ocr/models/),
  detects tables with img2table, restores paragraphs, headings,
  alignment and merged cells, then writes .docx through pandoc.
  The resulting .docx opens in R7-Office and MS Word.
  Ships a command line tool (scan2ocr) and a graphical interface (scan2ocr-gui).
+ The Python third-party stack (rapidocr, onnxruntime, img2table, OpenCV,
+ numpy and their dependencies) is embedded as unpacked wheels under
+ /usr/share/scan2ocr/vendor and imported without pip or network access.
+ On Astra Linux 1.7 SE the interpreter python3.11 comes from the additional
+ packages repository; override it with SCAN2OCR_PYTHON if needed.

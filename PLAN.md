@@ -134,3 +134,47 @@ file's, and cross-checked against rapidocr's own `default_models.yaml` at tag
 `ch_PP-OCRv4_det_mobile.onnx` with identical bytes. A GitHub release zip
 contains the same bytes as a mirror. Hugging Face has no public RapidOCR model
 repo (401), and the PaddleOCR zoo ships only `.pdmodel`/`.pdiparams`.
+
+### [x] 10. Astra Linux 1.7 SE offline packaging (vendored wheels)
+
+Constraint set by the user (2026-12-01): stay on Astra 1.7, keep the current
+stack, ship all dependencies inside the .deb. Evidence:
+
+- Astra 1.7 SE = Debian 10 buster, system `python3` 3.7.3. The pinned stack
+  cannot resolve there: `uv pip compile --python-version 3.7` fails because
+  rapidocr 3.10.0 requires Python >= 3.8.
+- Astra's own feeds ship a real 3.11: the 1.7.5 additional-repository listing
+  has `python3.11` 3.11.2-6 (and -dev/-doc); older 1.7 feeds list
+  `idle-python3.11` / `libpython3.11` 3.11.11+focal.
+
+Changes (code complete):
+
+- `scripts/fetch-wheels.py`: `pip download` of the whole `requirements.txt`
+  as cp311 manylinux (2_17 and 2_28) x86-64 wheels into `wheels/`; runs on
+  the networked build host, never on the target.
+- `scripts/vendor-wheels.py`: unpack `wheels/*.whl` into `vendor/` with
+  zipfile (refuses path traversal, maps `.data/purelib`, skips
+  `.data/scripts`), so the installed tree needs no pip and no postinst code.
+- `src/scan2ocr/launch_cli.py` / `launch_gui.py`: entry scripts that own
+  `sys.path` (`<app>`, `<app>/vendor`).
+- `debian/scan2ocr-cli` / `-gui`: sh wrappers running
+  `${SCAN2OCR_PYTHON:-python3.11} -E -s`.
+- `debian/control`: `Depends: python3.11, poppler-utils, pandoc, libgl1,
+  libglib2.0-0`; fixed the `/opt/scan2ocr` -> `/usr/share/scan2ocr` path in
+  the description. `debian/rules`: refuses to build without `vendor/`,
+  installs `cp -R vendor` -> `/usr/share/scan2ocr/vendor`.
+- `.gitignore` + wheels/ and vendor/; version 0.3.0 + changelog entry; README
+  "Installing on Astra" section rewritten for 1.7 SE.
+
+Verified on the Windows host: 86 tests pass on CPython 3.11 with the pinned
+requirements; both new scripts executed successfully (wheel count logged).
+- cv2 decision: `img2table` declares `opencv-python-headless` but rapidocr
+  uses `cv2.ximgproc` (63 cv2 attributes probed; ximgproc is the only one
+  headless lacks) -> `requirements.txt` pins `opencv-contrib-python` and
+  `vendor-wheels.py` drops the headless wheel if both arrive, plus a hard
+  guard that fails the build on any duplicate top-level package. Vendored
+    tree (contrib-only): wheels ~200 MB, vendor ~530 MB unpacked.
+NOT verified yet: `dpkg-buildpackage` + `dpkg -i` (no WSL, no Docker on this
+host anymore), importing the cp311 Linux wheels from `vendor/` inside a real
+3.11 Linux, and whether Astra's `python3.11` build carries tkinter for the
+GUI. Stage 9 (table grid coverage) remains open.

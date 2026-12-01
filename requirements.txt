@@ -5,8 +5,12 @@
 rapidocr>=3.10.0,<4.0
 onnxruntime>=1.16.0
 img2table[rapidocr]>=1.0.11
-opencv-python-headless>=4.8
+# One cv2 only: rapidocr uses cv2.ximgproc (headless lacks it), and pip must
+# not install two opencv distributions that both provide the cv2 package.
+opencv-contrib-python>=4.8
 numpy>=1.24
 
-# Для Astra 1.7 (buster, Python 3.7.3) нужен отдельный requirements-buster.txt
-# с более старыми версиями или без img2table+RapidOCR
+# Astra 1.7 SE (buster) has Python 3.7.3 system-wide, but its own repositories
+# ship python3.11; this stack runs there on that interpreter. For a fully
+# offline install vendor these wheels: scripts/fetch-wheels.py (downloads
+# cp311 Linux wheels) + scripts/vendor-wheels.py (unpacks wheels/ -> vendor/).

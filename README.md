@@ -20,21 +20,24 @@ embedded images. The generated file opens in R7-Office and MS Word.
 ## Dependencies
 
 System packages (available in Astra Linux 1.7/1.8 repositories, x86-64):
-`poppler-utils`, `pandoc`, `libgl1`, `libglib2.0-0`. The GUI additionally needs
-`python3-tk`.
+`poppler-utils`, `pandoc`, `libgl1`, `libglib2.0-0`. On Astra 1.7 SE the
+interpreter `python3.11` also comes from apt (additional packages repository,
+see "Installing on Astra").
 
 Python packages, pinned in `requirements.txt` (Python >= 3.10):
 
 - `rapidocr>=3.10.0,<4.0` — the 3.x API (`from rapidocr import RapidOCR`)
 - `onnxruntime>=1.16.0`
 - `img2table[rapidocr]>=1.0.11`
-- `opencv-python-headless>=4.8`
+- `opencv-contrib-python>=4.8` — one cv2: rapidocr uses `cv2.ximgproc`
+  (headless lacks it) and two cv2 providers would collide on import
 - `numpy>=1.24`
 
-Install them with `pip install -r requirements.txt` into whatever interpreter
-runs the app (system `python3` or your own venv). The `.deb` does not create a
-venv: it installs the sources into `/usr/share/scan2ocr/` and two launcher
-scripts into `/usr/bin/`, which import the packages from the system `python3`.
+For development, `pip install -r requirements.txt` into whatever interpreter
+runs the app (system `python3` or your own venv). The installed application
+uses no pip at all: the `.deb` embeds these wheels, unpacked, under
+`/usr/share/scan2ocr/vendor`, and the launchers import from there
+(see "Building the .deb" and "Installing on Astra").
 
 ## Models
 
@@ -91,6 +94,7 @@ engine raises an English `RuntimeError` telling you to install
 | `SCAN2OCR_REC_IMG_WIDTH` | `640` | recognition canvas width; lower it when swapping in a recognizer trained at another width |
 | `SCAN2OCR_DPI` | `300` | default rendering resolution |
 | `SCAN2OCR_PANDOC` | `pandoc` | path to the pandoc executable |
+| `SCAN2OCR_PYTHON` | `python3.11` | interpreter used by the installed launcher scripts |
 | `SCAN2OCR_DESKEW_MIN_DEGREES` | `0.5` | measured skew below this leaves the page untouched (no resampling) |
 | `SCAN2OCR_DESKEW_MAX_DEGREES` | `5` | largest skew considered and the clamp for a correction |
 | `SCAN2OCR_DESKEW_STEP_DEGREES` | `0.5` | step of the candidate-angle search |
@@ -123,31 +127,52 @@ thread, so the window stays responsive.
 
 ## Building the .deb
 
+Fetch the model weights and the wheel tree first — `debian/rules` fails the
+build without them:
+
 ```bash
+python3 scripts/fetch-models.py
+python3 scripts/fetch-wheels.py && python3 scripts/vendor-wheels.py
 debuild -b -uc -us    # or ./scripts/build.sh (Docker, run inside WSL)
 ```
 
-The artifact is `scan2ocr_0.2.0-1_all.deb` in the parent directory. `scripts/build.sh`
+The artifact is `scan2ocr_0.3.0-1_all.deb` in the parent directory; it embeds
+`models/` (the `.onnx` weights) and `vendor/` (the unpacked wheels), so the
+package installs and runs fully offline. `scripts/build.sh`
 copies the sources into the container first, because files on a Windows-mounted
 volume arrive with mode 777 and `dpkg-deb` refuses to build the package.
+`fetch-wheels.py` downloads cp311 Linux wheels (the target is python3.11 on
+x86-64), so it can run on any networked build host, not only on the target.
 
-## Installing on Astra
+## Installing on Astra Linux 1.7 SE
+
+Astra 1.7 SE is Debian buster and its system `python3` is 3.7.3, which cannot
+run this stack. The project instead uses the `python3.11` package from Astra's
+additional packages repository (the 1.7.5 feed ships `python3.11` 3.11.2-6;
+older 1.7 feeds list the same generation as `idle-python3.11` /
+`libpython3.11`). Enable that repository per the Astra wiki if it is not
+enabled, then install the package; it embeds every Python dependency, so
+nothing is downloaded at install time:
 
 ```bash
-sudo apt install ./scan2ocr_0.2.0-1_all.deb
+sudo apt install ./scan2ocr_0.3.0-1_all.deb
 # or
-sudo dpkg -i scan2ocr_0.2.0-1_all.deb && sudo apt -f install
+sudo dpkg -i scan2ocr_0.3.0-1_all.deb && sudo apt -f install
 ```
 
 The package installs:
 
-- `/usr/share/scan2ocr/scan2ocr/` — the Python sources
-- `/usr/bin/scan2ocr`, `/usr/bin/scan2ocr-gui` — launcher scripts
+- `/usr/share/scan2ocr/scan2ocr/` — the Python sources and entry scripts
+- `/usr/share/scan2ocr/models/` — the `.onnx` weights and keys
+- `/usr/share/scan2ocr/vendor/` — the unpacked third-party wheels (cp311)
+- `/usr/bin/scan2ocr`, `/usr/bin/scan2ocr-gui` — sh wrappers running
+  `${SCAN2OCR_PYTHON:-python3.11} -E -s`
 - `/usr/share/applications/scan2ocr.desktop` — menu entry
 
-Model files are not part of the `.deb`: run `scripts/fetch-models.py` and copy
-the resulting `models/*.onnx` into `/opt/scan2ocr/models/`, or point
-`SCAN2OCR_MODEL_DIR` at the directory holding them.
+A source checkout works too: `python3.11 -m pip install -r requirements.txt`
+with that interpreter, or vendor the wheels with
+`scripts/fetch-wheels.py` + `scripts/vendor-wheels.py` and put `vendor/`
+next to the sources.
 
 ## Tests
 
@@ -165,10 +190,12 @@ neither suite needs real models, pandoc or poppler.
 
 ```
 src/scan2ocr/
-├── __init__.py       # version 0.2.0
+├── __init__.py       # version 0.3.0
 ├── __main__.py       # python -m scan2ocr
 ├── cli.py            # argparse CLI
 ├── gui.py            # Tkinter GUI
+├── launch_cli.py     # installed-tree CLI entry: owns sys.path incl. vendor/
+├── launch_gui.py     # installed-tree GUI entry
 ├── config.py         # paths, DPI, model files, env overrides
 ├── pdf_utils.py      # pdftoppm + deskew (OpenCV)
 ├── ocr_engine.py     # RapidOCRWrapper (rapidocr 3.x, offline params)
@@ -178,7 +205,8 @@ src/scan2ocr/
 └── pipeline.py       # ScanError + convert_pdf() pipeline
 tests/                # unit + mocked pipeline tests
 debian/               # control, rules, changelog, launcher scripts, .desktop
-scripts/              # build.sh, test.sh, verify.sh, probe_stack.sh
+scripts/              # build.sh, test.sh, verify.sh, probe_stack.sh,
+                      # fetch-models.py, fetch-wheels.py, vendor-wheels.py
 models/               # rec_ru.yml / rec_ru.txt; the .onnx weights come from scripts/fetch-models.py
 samples/              # real scanned legal documents, not in the repository
 docker/               # builder image for the .deb build
@@ -190,7 +218,11 @@ docker/               # builder image for the .deb build
   alignment come from heuristics, not from the original typography.
 - Italics are not detected (only bold, from ink density).
 - On dense scans RapidOCR can merge words — `--dpi 300` or higher helps.
-- The GUI (Tkinter) requires X11/Wayland.
+- The GUI (Tkinter) requires X11/Wayland and a `tkinter` built for the
+  same interpreter as the launcher (`_tkinter...cpython-311`); on Astra
+  1.7 SE the buster `python3-tk` serves the 3.7 system Python, so check
+  whether the additional repository ships tkinter for its `python3.11`.
+  The CLI needs none of this.
 - Models load exclusively from `models/` / `/opt/scan2ocr/models/`; there are no
   network requests, so a missing model file fails fast with
   `OCR models not found: ...`.

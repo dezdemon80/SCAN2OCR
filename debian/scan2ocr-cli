@@ -1,7 +1,7 @@
-#!/usr/bin/python3
-import sys
-
-sys.path.insert(0, "/usr/share/scan2ocr")
-from scan2ocr.cli import main
-
-sys.exit(main())
+#!/bin/sh
+# CLI launcher. The interpreter is python3.11 from the additional packages
+# repository of Astra Linux 1.7 SE (or the system python3.11 on newer
+# releases); override with SCAN2OCR_PYTHON. -E -s keep the run independent of
+# PYTHONPATH and user site-packages: launch_cli.py owns the import path.
+SCAN2OCR_PYTHON="${SCAN2OCR_PYTHON:-python3.11}"
+exec "$SCAN2OCR_PYTHON" -E -s /usr/share/scan2ocr/scan2ocr/launch_cli.py "$@"

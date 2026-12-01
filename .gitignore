@@ -23,7 +23,15 @@ out/
 
 # Local-only material: real scanned legal documents are never published
 samples/
+# same rule for scans dropped at the repository root
+/*.pdf
 
 # Model weights stay out of the repository; install them with
 # scripts/fetch-models.py (see the Models section of README.md)
 models/*.onnx
+
+# Build-time artifacts: wheels/ holds cp311 Linux wheels (scripts/fetch-wheels.py),
+# vendor/ holds their unpacked contents (scripts/vendor-wheels.py). The .deb
+# embeds vendor/; neither is kept in git.
+wheels/
+vendor/

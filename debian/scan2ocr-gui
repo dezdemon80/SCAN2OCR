@@ -1,7 +1,5 @@
-#!/usr/bin/python3
-import sys
-
-sys.path.insert(0, "/usr/share/scan2ocr")
-from scan2ocr.gui import main
-
-main()
+#!/bin/sh
+# GUI launcher; same interpreter rules as /usr/bin/scan2ocr.
+# Requires tkinter built for the same 3.11 ABI (see README, GUI note).
+SCAN2OCR_PYTHON="${SCAN2OCR_PYTHON:-python3.11}"
+exec "$SCAN2OCR_PYTHON" -E -s /usr/share/scan2ocr/scan2ocr/launch_gui.py "$@"

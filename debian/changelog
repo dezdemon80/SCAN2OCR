@@ -1,3 +1,17 @@
+scan2ocr (0.3.0-1) unstable; urgency=medium
+
+  * Astra Linux 1.7 SE offline installation: the .deb now embeds the whole
+    Python third-party stack as unpacked wheels under
+    /usr/share/scan2ocr/vendor; imports work without pip or network access.
+  * Launchers (/usr/bin/scan2ocr, scan2ocr-gui) run python3.11 from Astra's
+    additional packages repository; override with SCAN2OCR_PYTHON.
+  * New scripts: fetch-wheels.py (cp311 Linux wheels) and vendor-wheels.py
+    (unpack wheels/ -> vendor/); debian/rules enforces both at build time.
+  * Packaging docs fixed: the .deb does embed the models/ weights, and the
+    model directory is /usr/share/scan2ocr/models, not /opt/scan2ocr/models.
+
+ -- Developer <dev@example.com>  Tue, 01 Dec 2026 20:00:00 +0300
+
 scan2ocr (0.2.0-1) unstable; urgency=medium
 
   * Complete redesign of the stack: RapidOCR (.onnx) + img2table + OpenCV -> pandoc.
