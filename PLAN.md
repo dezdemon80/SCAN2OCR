@@ -186,3 +186,21 @@ a 0.2.0 build from Nov 30 (487 KB — old debian/rules: no vendored wheels, no m
 which would not work on 1.7 SE anyway. Added `scripts/install-astra.sh` (manual
 install of a prepared tree, no dpkg tooling needed) and an apt/dpkg usage note in
 README.
+
+### [x] 11. GitHub release v0.3.0 (2026-12-01)
+
+- Tag `v0.3.0` on `main`, asset `scan2ocr_0.3.0-1_all.deb` (225,641,026 B,
+  2632 files, Installed-Size 601,589 KB); the old `v0.2.0` release notes
+  now carry a **Deprecated** warning pointing here.
+- No dpkg tooling exists in the build environment, so the package was
+  assembled by `scripts/build_deb_manual.py` (pure stdlib): ar archive with
+  `debian-binary` + `control.tar.gz` + `data.tar.gz`, all tar members uid/gid
+  0, complete `md5sums` (2632 entries), `${misc:Depends}` stripped — that
+  debhelper placeholder must not appear in a finished package or dpkg refuses
+  to parse Depends.
+- Integrity chain: local build == downloaded release asset (md5
+  `6a51c371a9808950f87b67863bd6432c`, checked end-to-end with
+  `gh release download`); the repo script reproduces identical control text
+  and all md5sums.
+- STILL OPEN: first real `dpkg -i` / `apt install ./…` on Astra 1.7 SE —
+  structurally verified, not dpkg-verified.

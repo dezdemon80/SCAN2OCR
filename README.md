@@ -182,6 +182,10 @@ with the same layout:
 sudo sh scripts/install-astra.sh   # needs models/ and vendor/ present
 ```
 
+If the `.deb` itself must be produced on a host without `dpkg-buildpackage`,
+use `python3 scripts/build_deb_manual.py` — pure standard library, same layout
+and metadata as the dpkg-built package.
+
 When installing a built `.deb`, use `sudo apt install ./scan2ocr_0.3.0-1_all.deb`
 or `sudo dpkg -i <exact filename>` — `aptitude install /path/name.deb` prints
 `Не удалось find package matching …` and lists unrelated packages when the
@@ -219,7 +223,8 @@ src/scan2ocr/
 tests/                # unit + mocked pipeline tests
 debian/               # control, rules, changelog, launcher scripts, .desktop
 scripts/              # build.sh, test.sh, verify.sh, probe_stack.sh,
-                      # fetch-models.py, fetch-wheels.py, vendor-wheels.py
+                      # fetch-models.py, fetch-wheels.py, vendor-wheels.py,
+                      # install-astra.sh, build_deb_manual.py
 models/               # rec_ru.yml / rec_ru.txt; the .onnx weights come from scripts/fetch-models.py
 samples/              # real scanned legal documents, not in the repository
 docker/               # builder image for the .deb build
