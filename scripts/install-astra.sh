@@ -20,10 +20,16 @@ command -v pandoc   >/dev/null 2>&1 || echo "warning: pandoc missing (apt instal
 cd "$(dirname "$0")/.."
 
 for f in models/ch_PP-OCRv4_det_infer.onnx models/rec_ru.onnx; do
-    test -f "$f" || { echo "$f missing: run scripts/fetch-models.py first"; exit 1; }
+    test -f "$f" || {
+        echo "$f missing: run 'python3 scripts/fetch-models.py' first"
+        echo "  (stdlib-only script, any python3 works; if this host is offline,"
+        echo "  copy models/*.onnx from a machine that already has them"
+        echo "  and verify with: sha256sum models/*.onnx)"
+        exit 1
+    }
 done
 test -d vendor || {
-    echo "vendor/ missing: run scripts/fetch-wheels.py && scripts/vendor-wheels.py first"
+    echo "vendor/ missing: run 'python3 scripts/fetch-wheels.py && python3 scripts/vendor-wheels.py' first"
     exit 1
 }
 

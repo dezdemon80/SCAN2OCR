@@ -65,28 +65,37 @@ def fetch(url, local, min_size, expected_sha, force):
     """Download one file into the models directory and verify it."""
     dest = os.path.join(MODELS_DIR, local)
     if os.path.isfile(dest) and not force:
-        print("skip (exists): %s" % dest)
-        return 0
+        if os.path.getsize(dest) < min_size:
+            os.remove(dest)  # truncated leftover of an interrupted download
+        else:
+            print("skip (exists): %s" % dest)
+            return 0
     print("GET %s -> %s" % (url, dest))
     digest = hashlib.sha256()
-    with urllib.request.urlopen(url) as response, open(dest, "wb") as handle:
-        while True:
-            chunk = response.read(1 << 20)
-            if not chunk:
-                break
-            handle.write(chunk)
-            digest.update(chunk)
-    size = os.path.getsize(dest)
-    if size < min_size:
-        raise SystemExit(
-            "%s is only %d bytes, expected at least %d" % (local, size, min_size)
-        )
-    if expected_sha and digest.hexdigest() != expected_sha:
-        os.remove(dest)
-        raise SystemExit(
-            "%s has SHA-256 %s, expected %s — refusing to install it"
-            % (local, digest.hexdigest(), expected_sha)
-        )
+    tmp = dest + ".part"  # never leave a half file under the real name
+    try:
+        with urllib.request.urlopen(url) as response, open(tmp, "wb") as handle:
+            while True:
+                chunk = response.read(1 << 20)
+                if not chunk:
+                    break
+                handle.write(chunk)
+                digest.update(chunk)
+        size = os.path.getsize(tmp)
+        if size < min_size:
+            raise SystemExit(
+                "%s is only %d bytes, expected at least %d" % (local, size, min_size)
+            )
+        if expected_sha and digest.hexdigest() != expected_sha:
+            raise SystemExit(
+                "%s has SHA-256 %s, expected %s — refusing to install it"
+                % (local, digest.hexdigest(), expected_sha)
+            )
+        os.replace(tmp, dest)
+    except BaseException:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+        raise
     print("ok: %s (%d bytes, checksum verified)" % (local, size))
     return size
 
