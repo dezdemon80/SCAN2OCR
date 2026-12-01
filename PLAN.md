@@ -178,3 +178,11 @@ NOT verified yet: `dpkg-buildpackage` + `dpkg -i` (no WSL, no Docker on this
 host anymore), importing the cp311 Linux wheels from `vendor/` inside a real
 3.11 Linux, and whether Astra's `python3.11` build carries tkinter for the
 GUI. Stage 9 (table grid coverage) remains open.
+
+Field incident (2026-12-01): on Astra, `sudo aptitude install /tmp/scan2ocr_0.2.0-1_all.deb`
+printed "Не у… find package matching «/tmp…»" + 5 unrelated packages: the path did not
+match an existing file, so aptitude searched a package *name*. The artifact itself was
+a 0.2.0 build from Nov 30 (487 KB — old debian/rules: no vendored wheels, no models),
+which would not work on 1.7 SE anyway. Added `scripts/install-astra.sh` (manual
+install of a prepared tree, no dpkg tooling needed) and an apt/dpkg usage note in
+README.

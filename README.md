@@ -174,6 +174,19 @@ with that interpreter, or vendor the wheels with
 `scripts/fetch-wheels.py` + `scripts/vendor-wheels.py` and put `vendor/`
 next to the sources.
 
+If the `.deb` cannot be built or installed on the target (no build tooling,
+no `apt install ./file.deb` support), install the prepared tree manually
+with the same layout:
+
+```bash
+sudo sh scripts/install-astra.sh   # needs models/ and vendor/ present
+```
+
+When installing a built `.deb`, use `sudo apt install ./scan2ocr_0.3.0-1_all.deb`
+or `sudo dpkg -i <exact filename>` — `aptitude install /path/name.deb` prints
+`Не удалось find package matching …` and lists unrelated packages when the
+path does not match an existing file exactly (it then searches a package *name*).
+
 ## Tests
 
 ```bash
