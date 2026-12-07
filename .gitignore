@@ -35,3 +35,7 @@ models/*.onnx
 # embeds vendor/; neither is kept in git.
 wheels/
 vendor/
+
+# local .deb verification scratch dirs
+artifact_check/
+release_check/
