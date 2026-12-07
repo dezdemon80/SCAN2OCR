@@ -1,10 +1,10 @@
 Source: scan2ocr
 Section: utils
 Priority: optional
-Maintainer: Developer <dev@example.com>
+Maintainer: dezdemon80 <dezdemon80@users.noreply.github.com>
 Build-Depends: debhelper (>= 11), python3
 Standards-Version: 4.3
-Homepage: https://example.com/scan2ocr
+Homepage: https://github.com/dezdemon80/SCAN2OCR
 
 Package: scan2ocr
 Architecture: all
@@ -19,5 +19,6 @@ Description: Recognize scanned documents into DOCX
  The Python third-party stack (rapidocr, onnxruntime, img2table, OpenCV,
  numpy and their dependencies) is embedded as unpacked wheels under
  /usr/share/scan2ocr/vendor and imported without pip or network access.
- On Astra Linux 1.7 SE the interpreter python3.11 comes from the additional
- packages repository; override it with SCAN2OCR_PYTHON if needed.
+ On Astra Linux SE 1.8 (Debian bookworm) python3.11 is the system Python
+ from the main repository; on 1.7 SE it comes from the additional packages
+ repository. Override the interpreter with SCAN2OCR_PYTHON if needed.

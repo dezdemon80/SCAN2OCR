@@ -29,6 +29,7 @@ import argparse
 import hashlib
 import os
 import sys
+import time
 import urllib.request
 
 # (source URL, local file name, minimum size in bytes, expected SHA-256 or None)
@@ -62,7 +63,13 @@ MODELS_DIR = os.path.join(
 
 
 def fetch(url, local, min_size, expected_sha, force):
-    """Download one file into the models directory and verify it."""
+    """Download one file into the models directory and verify it.
+
+    Network failures are retried three times with a growing pause: CI runners
+    and slow mirrors (ModelScope) drop connections that a single plain attempt
+    would turn into a failed build. Size and SHA-256 verdicts are final and
+    are never retried — they mean the artifact itself is wrong.
+    """
     dest = os.path.join(MODELS_DIR, local)
     if os.path.isfile(dest) and not force:
         if os.path.getsize(dest) < min_size:
@@ -71,33 +78,44 @@ def fetch(url, local, min_size, expected_sha, force):
             print("skip (exists): %s" % dest)
             return 0
     print("GET %s -> %s" % (url, dest))
-    digest = hashlib.sha256()
     tmp = dest + ".part"  # never leave a half file under the real name
-    try:
-        with urllib.request.urlopen(url) as response, open(tmp, "wb") as handle:
-            while True:
-                chunk = response.read(1 << 20)
-                if not chunk:
-                    break
-                handle.write(chunk)
-                digest.update(chunk)
-        size = os.path.getsize(tmp)
-        if size < min_size:
-            raise SystemExit(
-                "%s is only %d bytes, expected at least %d" % (local, size, min_size)
-            )
-        if expected_sha and digest.hexdigest() != expected_sha:
-            raise SystemExit(
-                "%s has SHA-256 %s, expected %s — refusing to install it"
-                % (local, digest.hexdigest(), expected_sha)
-            )
-        os.replace(tmp, dest)
-    except BaseException:
-        if os.path.exists(tmp):
-            os.remove(tmp)
-        raise
-    print("ok: %s (%d bytes, checksum verified)" % (local, size))
-    return size
+    attempts = 3
+    for attempt in range(1, attempts + 1):
+        digest = hashlib.sha256()
+        try:
+            with urllib.request.urlopen(url, timeout=120) as response, \
+                    open(tmp, "wb") as handle:
+                while True:
+                    chunk = response.read(1 << 20)
+                    if not chunk:
+                        break
+                    handle.write(chunk)
+                    digest.update(chunk)
+            size = os.path.getsize(tmp)
+            if size < min_size:
+                raise SystemExit(
+                    "%s is only %d bytes, expected at least %d" % (local, size, min_size)
+                )
+            if expected_sha and digest.hexdigest() != expected_sha:
+                raise SystemExit(
+                    "%s has SHA-256 %s, expected %s — refusing to install it"
+                    % (local, digest.hexdigest(), expected_sha)
+                )
+            os.replace(tmp, dest)
+            print("ok: %s (%d bytes, checksum verified)" % (local, size))
+            return size
+        except SystemExit:
+            raise  # size/checksum verdicts do not improve on a retry
+        except Exception as exc:
+            if os.path.exists(tmp):
+                os.remove(tmp)
+            if attempt == attempts:
+                raise SystemExit(
+                    "download failed after %d attempts: %s (%s)" % (attempts, url, exc)
+                )
+            wait = 10 * attempt
+            print("attempt %d failed (%s); retrying in %ds" % (attempt, exc, wait))
+            time.sleep(wait)
 
 
 def main(argv=None):

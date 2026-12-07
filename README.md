@@ -127,38 +127,58 @@ thread, so the window stays responsive.
 
 ## Building the .deb
 
+### Via GitHub Actions (recommended)
+
+`.github/workflows/build-deb.yml` builds the package on every push to `main`,
+on every `v*` tag and on manual dispatch. The workflow fetches the models and
+the cp311 wheels, installs the stack from the downloaded wheels (proving they
+are intact and importable on Linux x86-64), runs both test suites, builds the
+package with `scripts/build_deb_manual.py` (pure stdlib, no dpkg tooling
+needed) and verifies the result with `scripts/verify_deb.py`. Every run
+uploads `scan2ocr_<version>_all.deb` plus its SHA-256 as a workflow artifact;
+a `v*` tag additionally attaches them to the GitHub release.
+
+### Locally
+
 Fetch the model weights and the wheel tree first — `debian/rules` fails the
 build without them:
 
 ```bash
 python3 scripts/fetch-models.py
 python3 scripts/fetch-wheels.py && python3 scripts/vendor-wheels.py
-debuild -b -uc -us    # or ./scripts/build.sh (Docker, run inside WSL)
+python3 scripts/build_deb_manual.py               # -> scan2ocr_<version>_all.deb
+python3 scripts/verify_deb.py scan2ocr_*_all.deb  # structural check, no dpkg
 ```
 
-The artifact is `scan2ocr_0.3.0-1_all.deb` in the parent directory; it embeds
-`models/` (the `.onnx` weights) and `vendor/` (the unpacked wheels), so the
-package installs and runs fully offline. `scripts/build.sh`
-copies the sources into the container first, because files on a Windows-mounted
-volume arrive with mode 777 and `dpkg-deb` refuses to build the package.
-`fetch-wheels.py` downloads cp311 Linux wheels (the target is python3.11 on
-x86-64), so it can run on any networked build host, not only on the target.
+The artifact embeds `models/` (the `.onnx` weights) and `vendor/` (the
+unpacked wheels), so the package installs and runs fully offline. With dpkg
+tooling available you can also build the same tree the debhelper way:
+`debuild -b -uc -us` or `./scripts/build.sh` (Docker). `fetch-wheels.py`
+downloads cp311 Linux wheels (the target is python3.11 on x86-64), so it can
+run on any networked build host, not only on the target.
 
-## Installing on Astra Linux 1.7 SE
+## Installing on Astra Linux SE 1.8
 
-Astra 1.7 SE is Debian buster and its system `python3` is 3.7.3, which cannot
-run this stack. The project instead uses the `python3.11` package from Astra's
-additional packages repository (the 1.7.5 feed ships `python3.11` 3.11.2-6;
-older 1.7 feeds list the same generation as `idle-python3.11` /
-`libpython3.11`). Enable that repository per the Astra wiki if it is not
-enabled, then install the package; it embeds every Python dependency, so
-nothing is downloaded at install time:
+Astra 1.8 SE is Debian bookworm and its system `python3` is 3.11 — the
+interpreter this stack targets — so nothing extra has to be enabled and the
+package installs from the main repository. It embeds every Python dependency,
+so nothing is downloaded at install time:
 
 ```bash
-sudo apt install ./scan2ocr_0.3.0-1_all.deb
+sudo apt install ./scan2ocr_0.4.0-1_all.deb
 # or
-sudo dpkg -i scan2ocr_0.3.0-1_all.deb && sudo apt -f install
+sudo dpkg -i scan2ocr_0.4.0-1_all.deb && sudo apt -f install
 ```
+
+The GUI (not the CLI) additionally needs `python3-tk` — bookworm builds it
+for the same 3.11 interpreter.
+
+On Astra 1.7 SE (Debian buster) the system `python3` is 3.7.3, which cannot
+run this stack; there the `python3.11` package from Astra's additional
+packages repository provides the interpreter (the 1.7.5 feed ships
+`python3.11` 3.11.2-6; older 1.7 feeds list the same generation as
+`idle-python3.11` / `libpython3.11`). Enable that repository per the Astra
+wiki if it is not enabled; the same .deb then installs as above.
 
 The package installs:
 
@@ -186,7 +206,7 @@ If the `.deb` itself must be produced on a host without `dpkg-buildpackage`,
 use `python3 scripts/build_deb_manual.py` — pure standard library, same layout
 and metadata as the dpkg-built package.
 
-When installing a built `.deb`, use `sudo apt install ./scan2ocr_0.3.0-1_all.deb`
+When installing a built `.deb`, use `sudo apt install ./scan2ocr_0.4.0-1_all.deb`
 or `sudo dpkg -i <exact filename>` — `aptitude install /path/name.deb` prints
 `Не удалось find package matching …` and lists unrelated packages when the
 path does not match an existing file exactly (it then searches a package *name*).
@@ -207,7 +227,7 @@ neither suite needs real models, pandoc or poppler.
 
 ```
 src/scan2ocr/
-├── __init__.py       # version 0.3.0
+├── __init__.py       # version 0.4.0
 ├── __main__.py       # python -m scan2ocr
 ├── cli.py            # argparse CLI
 ├── gui.py            # Tkinter GUI
@@ -220,11 +240,12 @@ src/scan2ocr/
 ├── layout.py         # headings, indents, alignment, paragraphs
 ├── html_builder.py   # HTML with inline styles -> pandoc
 └── pipeline.py       # ScanError + convert_pdf() pipeline
+.github/workflows/    # CI: builds the .deb on GitHub Actions (build-deb.yml)
 tests/                # unit + mocked pipeline tests
 debian/               # control, rules, changelog, launcher scripts, .desktop
 scripts/              # build.sh, test.sh, verify.sh, probe_stack.sh,
                       # fetch-models.py, fetch-wheels.py, vendor-wheels.py,
-                      # install-astra.sh, build_deb_manual.py
+                      # install-astra.sh, build_deb_manual.py, verify_deb.py
 models/               # rec_ru.yml / rec_ru.txt; the .onnx weights come from scripts/fetch-models.py
 samples/              # real scanned legal documents, not in the repository
 docker/               # builder image for the .deb build
@@ -237,9 +258,10 @@ docker/               # builder image for the .deb build
 - Italics are not detected (only bold, from ink density).
 - On dense scans RapidOCR can merge words — `--dpi 300` or higher helps.
 - The GUI (Tkinter) requires X11/Wayland and a `tkinter` built for the
-  same interpreter as the launcher (`_tkinter...cpython-311`); on Astra
-  1.7 SE the buster `python3-tk` serves the 3.7 system Python, so check
-  whether the additional repository ships tkinter for its `python3.11`.
+  same interpreter as the launcher (`_tkinter...cpython-311`). On Astra
+  1.8 SE the `python3-tk` package serves the system 3.11; on Astra 1.7 SE
+  the buster `python3-tk` serves the 3.7 system Python, so check whether
+  the additional repository ships tkinter for its `python3.11`.
   The CLI needs none of this.
 - Models load exclusively from `models/` / `/opt/scan2ocr/models/`; there are no
   network requests, so a missing model file fails fast with

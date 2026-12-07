@@ -1,0 +1,11 @@
+# Keep the docker build context small and free of user data.
+.git
+__pycache__/
+*.pyc
+*.pyo
+*.docx
+out/
+samples/
+wheels/
+*.deb
+*.changes

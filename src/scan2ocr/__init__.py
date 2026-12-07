@@ -1,5 +1,5 @@
 """scan2ocr — recognition of scanned documents into .docx."""
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 
 from .pipeline import convert_pdf  # noqa: F401

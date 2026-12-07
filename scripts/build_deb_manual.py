@@ -1,4 +1,4 @@
-"""Assemble scan2ocr_0.3.0-1_all.deb without dpkg tooling (pure stdlib).
+"""Assemble the scan2ocr .deb without dpkg tooling (pure stdlib).
 
 Produces the same layout debian/rules installs and the same file format dpkg-deb
 uses: an ar archive with debian-binary, control.tar.gz and data.tar.gz, all tar
@@ -7,17 +7,32 @@ prepared checkout (models/ and vendor/ must already be filled):
 
     python3 scripts/build_deb_manual.py [output.deb]
 
-${misc:Depends} from debian/control is stripped: it is a debhelper build-time
-placeholder and must not appear in a finished binary control file.
+The version comes from the first debian/changelog entry, so bumping the
+package means editing debian/changelog only. ${misc:Depends} from
+debian/control is stripped: it is a debhelper build-time placeholder and must
+not appear in a finished binary control file.
 """
 import hashlib
 import os
+import re
 import sys
 import tarfile
 import io
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), os.pardir))
-VERSION = "0.3.0-1"
+
+
+def changelog_version():
+    """Version of the first debian/changelog entry (single source of truth)."""
+    with open(os.path.join(REPO, "debian", "changelog"), encoding="utf-8") as f:
+        first = f.readline()
+    m = re.match(r"\S+\s+\(([^)]+)\)", first)
+    if not m:
+        sys.exit("cannot parse the version from debian/changelog: %r" % first)
+    return m.group(1)
+
+
+VERSION = changelog_version()
 SKIP_DIRS = {"__pycache__"}
 
 

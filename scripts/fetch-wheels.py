@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """Download every Python dependency as a prebuilt cp311 Linux wheel.
 
-Astra Linux 1.7 SE is Debian buster (system python3 is 3.7.3), but its own
-repository provides Python 3.11 (idle-python3.11 / libpython3.11, x86-64).
-The .deb embeds the unpacked contents of these wheels under
-/usr/share/scan2ocr/vendor and the launchers put that directory on sys.path,
-so the installed application needs no pip and no network access at all.
+Astra Linux SE 1.8 is Debian bookworm and its system python3 is 3.11;
+on Astra 1.7 SE (Debian buster, python3 3.7.3) its own repository provides
+Python 3.11 (idle-python3.11 / libpython3.11, x86-64). Either way the
+interpreter matches these cp311 wheels. The .deb embeds their unpacked
+contents under /usr/share/scan2ocr/vendor and the launchers put that
+directory on sys.path, so the installed application needs no pip and no
+network access at all.
 
 Run on any machine with network access, BEFORE building the package:
 
@@ -13,8 +15,9 @@ Run on any machine with network access, BEFORE building the package:
     python3 scripts/fetch-wheels.py        # this script
     python3 scripts/vendor-wheels.py       # unpack wheels/ -> vendor/
 
-Buster's glibc is 2.28, so manylinux_2_17 (== manylinux2014) and
-manylinux_2_28 wheels both load there; cp311 matches the Astra 3.11 runtime.
+Buster's glibc is 2.28 and bookworm's 2.36, so manylinux_2_17
+(== manylinux2014) and manylinux_2_28 wheels load on both; cp311 matches
+the Astra 3.11 runtime.
 """
 import argparse
 import os

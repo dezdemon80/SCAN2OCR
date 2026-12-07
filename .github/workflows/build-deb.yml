@@ -1,0 +1,95 @@
+name: Build .deb
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-deb:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Fetch OCR models (SHA-256 verified)
+        run: python scripts/fetch-models.py
+
+      - name: Fetch cp311 Linux wheels
+        run: python scripts/fetch-wheels.py
+
+      - name: Unpack wheels into vendor/
+        run: python scripts/vendor-wheels.py
+
+      - name: Install the vendored stack from the downloaded wheels
+        run: python -m pip install --no-index --find-links wheels -r requirements.txt
+
+      - name: Run unit tests
+        run: python -m unittest discover -s tests -p "test_units.py" -v
+
+      - name: Run pipeline tests
+        run: python -m unittest discover -s tests -p "test_pipeline.py" -v
+
+      - name: Build the .deb
+        run: python scripts/build_deb_manual.py
+
+      - name: Verify the .deb structure
+        run: python scripts/verify_deb.py "$(ls scan2ocr_*_all.deb)"
+
+      - name: Checksum the artifact
+        run: |
+          DEB="$(ls scan2ocr_*_all.deb)"
+          sha256sum "$DEB" > "$DEB.sha256"
+          cat "$DEB.sha256"
+
+      - name: Upload the .deb and its checksum
+        uses: actions/upload-artifact@v4
+        with:
+          name: scan2ocr-deb
+          path: |
+            scan2ocr_*_all.deb
+            scan2ocr_*_all.deb.sha256
+          if-no-files-found: error
+
+      - name: Attach the .deb to the GitHub release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          DEB="$(ls scan2ocr_*_all.deb)"
+          {
+            echo "## scan2ocr ${TAG#v}"
+            echo
+            echo "Offline OCR of scanned PDFs to editable DOCX (RapidOCR: PP-OCRv4"
+            echo "detector + PP-OCRv6 Medium Cyrillic recognizer, img2table tables,"
+            echo "layout analysis, HTML -> pandoc DOCX). Built by GitHub Actions;"
+            echo "fully offline — the models and the whole Python stack are"
+            echo "embedded in the package."
+            echo
+            echo "### Install on Astra Linux SE 1.8 (Debian bookworm)"
+            echo
+            echo "    sudo apt install ./scan2ocr_*.deb"
+            echo "    # or: sudo dpkg -i scan2ocr_*.deb && sudo apt -f install"
+            echo
+            echo "The system python3.11 (the bookworm system Python) is used. The"
+            echo "GUI additionally needs the python3-tk package; the CLI needs"
+            echo "none of this."
+            echo
+            echo "### Check the download"
+            echo
+            echo "    sha256sum -c scan2ocr_*.sha256"
+          } > release-notes.md
+          gh release create "$TAG" "$DEB" "$DEB.sha256" \
+            --title "scan2ocr ${TAG#v}" \
+            --notes-file release-notes.md

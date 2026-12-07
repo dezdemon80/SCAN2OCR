@@ -1,3 +1,16 @@
+scan2ocr (0.4.0-1) unstable; urgency=medium
+
+  * Astra Linux SE 1.8 target: 1.8 is Debian bookworm and its system
+    python3 is 3.11, so the embedded cp311 stack runs on the system
+    interpreter from the main repository (no additional repository).
+  * The .deb is built by GitHub Actions (.github/workflows/build-deb.yml):
+    fetch models + cp311 wheels, install them, run the test suites, build
+    with scripts/build_deb_manual.py, verify with scripts/verify_deb.py
+    and attach the package to the v* release.
+  * build_deb_manual.py takes the version from debian/changelog.
+
+ -- dezdemon80 <dezdemon80@users.noreply.github.com>  Mon, 07 Dec 2026 12:00:00 +0300
+
 scan2ocr (0.3.0-1) unstable; urgency=medium
 
   * Astra Linux 1.7 SE offline installation: the .deb now embeds the whole

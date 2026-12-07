@@ -213,3 +213,28 @@ Fixed: `.gitattributes` now forces `eol=lf` for all text (incl.
 `debian/*`), `build_deb_manual.py` strips CRLF from text members, and
 `install-astra.sh` installs wrappers through sed that deletes CR at
 end of line.
+
+### [x] 12. Astra 1.8 target and GitHub Actions deb build (2026-12-07)
+
+- Astra SE 1.8 = Debian bookworm; its system python3 is 3.11.2
+  (docs.astralinux.ru), so the vendored cp311 stack runs on the system
+  interpreter from the main repository — no additional repository needed.
+  debian/control, README and the changelog now present 1.8 as the primary
+  target (1.7 SE keeps working via the additional python3.11 repository).
+- Version 0.4.0-1. build_deb_manual.py reads the version from
+  debian/changelog instead of a hardcoded constant; fetch-models.py retries
+  downloads 3x with a growing pause (CI runners hit flaky ModelScope
+  connections); size/checksum verdicts are final and never retried.
+- New .github/workflows/build-deb.yml: on push to main / v* tag / manual
+  dispatch — fetch models + wheels, pip install from wheels/ (proves the
+  cp311 wheels work on Linux x86-64), run both unittest suites, build with
+  build_deb_manual.py, verify with the new scripts/verify_deb.py (ar walk,
+  control fields, full md5sums cross-check, root ownership, payload
+  expectations — pure stdlib), upload the artifact; v* tags attach the .deb
+  and its sha256 to the GitHub release.
+- docker/Dockerfile fixed: it copied /*.deb from /build-src behind
+  `|| true`, but dpkg-buildpackage writes artifacts into the PARENT of the
+  source tree, so a failed build silently produced an image without the
+  package. Build and copy now fail loudly; the pointless pip install inside
+  the image is gone (the .deb embeds vendor/); a .dockerignore keeps
+  samples/, wheels/ and git data out of the build context.
