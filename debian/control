@@ -8,7 +8,7 @@ Homepage: https://github.com/dezdemon80/SCAN2OCR
 
 Package: scan2ocr
 Architecture: all
-Depends: ${misc:Depends}, python3.11, poppler-utils, pandoc, libgl1, libglib2.0-0
+Depends: ${misc:Depends}, python3.11, python3-tk, poppler-utils, pandoc, libgl1, libglib2.0-0
 Description: Recognize scanned documents into DOCX
  Extracts pages from a PDF (pdftoppm), corrects page skew,
  recognizes text with RapidOCR (.onnx models from /usr/share/scan2ocr/models/),

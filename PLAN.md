@@ -238,3 +238,15 @@ end of line.
   package. Build and copy now fail loudly; the pointless pip install inside
   the image is gone (the .deb embeds vendor/); a .dockerignore keeps
   samples/, wheels/ and git data out of the build context.
+
+### [x] 13. python3-tk as a hard dependency (2026-12-07)
+
+- The GUI needs tkinter, which on bookworm lives in the separate
+  `python3-tk` package (compiled `_tkinter` extension + Tcl/Tk + X11
+  library chain). Vendoring it into the package was rejected: the .so
+  would have to be preloaded by absolute path and TCL_LIBRARY/TK_LIBRARY
+  set in the launcher, and the X11 chain makes the failure mode opaque.
+  Instead `python3-tk` went into `Depends` — the install flow already
+  resolves poppler-utils/pandoc/libgl1 from the Astra repositories, so
+  `apt install ./scan2ocr_*.deb` now brings the GUI dependency along.
+  Version 0.4.1-1, tag v0.4.1.

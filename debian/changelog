@@ -1,3 +1,11 @@
+scan2ocr (0.4.1-1) unstable; urgency=medium
+
+  * Depends: add python3-tk so the GUI works out of the box — on Astra
+    1.8 (bookworm) apt pulls the package from the main repository.
+  * README/PLAN updated; version 0.4.1.
+
+ -- dezdemon80 <dezdemon80@users.noreply.github.com>  Mon, 07 Dec 2026 12:30:00 +0300
+
 scan2ocr (0.4.0-1) unstable; urgency=medium
 
   * Astra Linux SE 1.8 target: 1.8 is Debian bookworm and its system

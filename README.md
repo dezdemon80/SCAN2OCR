@@ -165,13 +165,15 @@ package installs from the main repository. It embeds every Python dependency,
 so nothing is downloaded at install time:
 
 ```bash
-sudo apt install ./scan2ocr_0.4.0-1_all.deb
+sudo apt install ./scan2ocr_0.4.1-1_all.deb
 # or
-sudo dpkg -i scan2ocr_0.4.0-1_all.deb && sudo apt -f install
+sudo dpkg -i scan2ocr_0.4.1-1_all.deb && sudo apt -f install
 ```
 
-The GUI (not the CLI) additionally needs `python3-tk` — bookworm builds it
-for the same 3.11 interpreter.
+The GUI (not the CLI) additionally needs `python3-tk` — it is listed in
+`Depends`, so `apt install` pulls it in automatically (bookworm builds it
+for the same 3.11 interpreter); after a plain `dpkg -i` install it must be
+installed separately.
 
 On Astra 1.7 SE (Debian buster) the system `python3` is 3.7.3, which cannot
 run this stack; there the `python3.11` package from Astra's additional
@@ -206,7 +208,7 @@ If the `.deb` itself must be produced on a host without `dpkg-buildpackage`,
 use `python3 scripts/build_deb_manual.py` — pure standard library, same layout
 and metadata as the dpkg-built package.
 
-When installing a built `.deb`, use `sudo apt install ./scan2ocr_0.4.0-1_all.deb`
+When installing a built `.deb`, use `sudo apt install ./scan2ocr_0.4.1-1_all.deb`
 or `sudo dpkg -i <exact filename>` — `aptitude install /path/name.deb` prints
 `Не удалось find package matching …` and lists unrelated packages when the
 path does not match an existing file exactly (it then searches a package *name*).
@@ -258,8 +260,9 @@ docker/               # builder image for the .deb build
 - Italics are not detected (only bold, from ink density).
 - On dense scans RapidOCR can merge words — `--dpi 300` or higher helps.
 - The GUI (Tkinter) requires X11/Wayland and a `tkinter` built for the
-  same interpreter as the launcher (`_tkinter...cpython-311`). On Astra
-  1.8 SE the `python3-tk` package serves the system 3.11; on Astra 1.7 SE
+  same interpreter as the launcher (`_tkinter...cpython-311`). Since 0.4.1
+  the package `Depends: python3-tk`, so `apt install` provides it on Astra
+  1.8 SE (bookworm builds it for the system 3.11). On Astra 1.7 SE
   the buster `python3-tk` serves the 3.7 system Python, so check whether
   the additional repository ships tkinter for its `python3.11`.
   The CLI needs none of this.
