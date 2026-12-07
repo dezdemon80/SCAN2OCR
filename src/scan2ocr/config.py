@@ -7,12 +7,60 @@ character dictionary and the recognition image shape are passed explicitly to
 the rapidocr 3.x ``params`` mapping, so nothing is ever downloaded.
 """
 import os
+import sys
 
 APP_NAME = "scan2ocr"
-APP_ROOT = os.environ.get("SCAN2OCR_ROOT", "/usr/share/" + APP_NAME)
+
+# PyInstaller onedir build (the Windows version): sys._MEIPASS points at the
+# bundle directory (_internal/) that holds everything shipped with the exes.
+# Every frozen branch below falls back to the source-tree / installed-tree
+# behaviour, so the Debian package and plain checkouts are unaffected.
+FROZEN = bool(getattr(sys, "frozen", False))
+_BUNDLE = getattr(sys, "_MEIPASS", None) if FROZEN else None
+
+
+def _bundled(*parts):
+    """Path inside the frozen bundle, or None when not running frozen."""
+    if _BUNDLE is None:
+        return None
+    return os.path.join(_BUNDLE, *parts)
+
+
+if _BUNDLE is not None:
+    _APP_ROOT_DEFAULT = os.path.dirname(os.path.dirname(_BUNDLE))
+else:
+    _APP_ROOT_DEFAULT = "/usr/share/" + APP_NAME
+APP_ROOT = os.environ.get("SCAN2OCR_ROOT", _APP_ROOT_DEFAULT)
 
 DPI = int(os.environ.get("SCAN2OCR_DPI", "300"))
-PANDOC = os.environ.get("SCAN2OCR_PANDOC", "pandoc")
+
+
+def _tool(env_var, bundled_parts, system_name):
+    """Resolve an external tool: environment override first, then the copy
+    bundled with a frozen build, then the system PATH."""
+    override = os.environ.get(env_var)
+    if override:
+        return override
+    if bundled_parts:
+        p = _bundled(*bundled_parts)
+        if p is not None and os.path.isfile(p):
+            return p
+    return system_name
+
+
+# pandoc (HTML -> DOCX). The Windows bundle ships pandoc.exe under tools/;
+# Linux keeps using whatever is on PATH.
+PANDOC = _tool("SCAN2OCR_PANDOC",
+               ("tools", "pandoc", "pandoc.exe") if os.name == "nt"
+               else ("tools", "pandoc", "pandoc"),
+               "pandoc")
+
+# pdftoppm (PDF -> PNG, poppler). The Windows bundle ships it under
+# tools/poppler/bin together with its DLLs; Linux keeps using PATH.
+PDFTOPPM = _tool("SCAN2OCR_PDFTOPPM",
+                 ("tools", "poppler", "bin", "pdftoppm.exe") if os.name == "nt"
+                 else ("tools", "poppler", "bin", "pdftoppm"),
+                 "pdftoppm")
 
 # Directory with the model files. Override with SCAN2OCR_MODEL_DIR (used by tests).
 # Without an override the application looks next to its own sources first, so a
@@ -29,6 +77,12 @@ def _default_model_dir():
     ``/usr/share/scan2ocr/models``). The application root is the fallback for a
     relocated installation.
     """
+    if _BUNDLE is not None:
+        # Frozen Windows build: the models ship inside the bundle.
+        bundled = os.path.join(_BUNDLE, "models")
+        if all(os.path.isfile(os.path.join(bundled, name))
+               for name in _REQUIRED_MODEL_FILES):
+            return bundled
     src_dir = os.path.dirname(os.path.abspath(__file__))   # .../scan2ocr (package)
     project_root = os.path.dirname(os.path.dirname(src_dir))  # .../ (project root)
     checkout = os.path.join(project_root, "models")

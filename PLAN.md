@@ -273,3 +273,31 @@ recorded SHA-256. Fix: the fetch URL and the README table now pin the revision
 commit `4f35024ef590b24c12101abfa5184c7fbb5f7299` (v2.0, 2026-11-01) — the exact
 model every previous build used. Lesson: never point a checksum gate at a moving
 `main` branch; pin immutable revisions.
+
+### [x] 16. Windows 10 x64 portable build (2026-12-07)
+
+After the .deb was verified on a live Astra, the same application was made
+available for Windows 10 x64 as a fully offline portable ZIP — no installer,
+no system packages, no network at runtime.
+
+- Distribution: PyInstaller 6.22.3 onedir via `windows/scan2ocr.spec` — two
+  Analysis objects (console `scan2ocr.exe` + windowed `scan2ocr-gui.exe`,
+  frozen entry points `windows/entry_cli.py` / `windows/entry_gui.py`)
+  sharing one COLLECT into `_internal/`. Bundled: OCR models (`models/`),
+  `tools/poppler/bin/pdftoppm.exe` + DLLs, `tools/pandoc/pandoc.exe`,
+  Tcl/Tk for tkinter. `scripts/build_windows.py` packs the result into
+  `release_check/scan2ocr-<ver>-windows-x64.zip` + `.sha256`.
+- Helpers are fetched by `scripts/fetch-win-tools.py` with pinned SHA-256
+  (same pattern as fetch-models.py): poppler-windows v26.09.0-0
+  (`7a6f256a…c8d0`) and pandoc 3.14 (`0144b96e…94a3b`).
+- Code changes are frozen-mode-only and Linux-neutral: `config.py` gained
+  `FROZEN`/`_BUNDLE` via `sys._MEIPASS`, a `_tool()` resolver (env override
+  → bundled copy → PATH) for `PANDOC` and the new `PDFTOPPM`
+  (`SCAN2OCR_PDFTOPPM`), and a frozen branch in `_default_model_dir()`;
+  `pdf_utils.py` calls `config.PDFTOPPM` instead of the hardcoded
+  `"pdftoppm"`; `gui.py` opens the output folder with `os.startfile` on
+  Windows (`xdg-open` elsewhere). The deb tree is unaffected.
+- Environment: uv-managed CPython 3.11.16 in `.venv-win` (parity with the
+  deb's python3.11); tkinter 8.6 ships with python-build-standalone.
+  `windows/NOTICE.txt` lists every bundled component with its license
+  (poppler/pandoc are GPL-2.0-or-later; source offer noted).

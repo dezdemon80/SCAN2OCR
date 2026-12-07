@@ -39,3 +39,9 @@ vendor/
 # local .deb verification scratch dirs
 artifact_check/
 release_check/
+
+# Windows portable build (scripts/fetch-win-tools.py + windows/scan2ocr.spec)
+win-tools/
+.venv-win/
+build-win/
+dist-win/

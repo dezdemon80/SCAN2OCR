@@ -94,9 +94,12 @@ class App:
             self.out_label["text"] = chosen
 
     def open_out(self):
-        import subprocess
         try:
-            subprocess.Popen(["xdg-open", self.out_dir])
+            if os.name == "nt":
+                os.startfile(self.out_dir)  # Windows: open Explorer at the folder
+            else:
+                import subprocess
+                subprocess.Popen(["xdg-open", self.out_dir])
         except Exception as exc:
             self.log_line("could not open the folder: %s" % exc)
 

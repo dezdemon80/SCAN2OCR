@@ -28,7 +28,9 @@
 Системные пакеты (доступны в репозиториях Astra Linux 1.7/1.8, x86-64):
 `poppler-utils`, `pandoc`, `libgl1`, `libglib2.0-0`. На Astra 1.7 SE
 интерпретатор `python3.11` также ставится из apt (дополнительный
-репозиторий пакетов, см. «Установка на Astra»).
+репозиторий пакетов, см. «Установка на Astra»). В portable-сборке для
+Windows 10 `pdftoppm` (poppler) и `pandoc` встроены в архив — системные
+пакеты там не нужны (см. «Windows 10»).
 
 Пакеты Python, закреплённые в `requirements.txt` (Python >= 3.10):
 
@@ -105,6 +107,7 @@ python scripts/fetch-models.py
 | `SCAN2OCR_REC_IMG_WIDTH` | `640` | ширина холста распознавания; понижайте при подстановке распознавателя, обученного на другой ширине |
 | `SCAN2OCR_DPI` | `300` | разрешение растеризации по умолчанию |
 | `SCAN2OCR_PANDOC` | `pandoc` | путь к исполняемому файлу pandoc |
+| `SCAN2OCR_PDFTOPPM` | `pdftoppm` | путь к исполняемому файлу pdftoppm (poppler); в portable-сборке Windows по умолчанию берётся встроенный `_internal/tools/poppler/bin/pdftoppm.exe` |
 | `SCAN2OCR_PYTHON` | `python3.11` | интерпретатор, используемый установленными сценариями-лаунчерами |
 | `SCAN2OCR_DESKEW_MIN_DEGREES` | `0.5` | измеренный перекос меньше этого значения оставляет страницу нетронутой (без ресемплинга) |
 | `SCAN2OCR_DESKEW_MAX_DEGREES` | `5` | максимальный учитываемый перекос и ограничение при коррекции |
@@ -232,6 +235,47 @@ dpkg.
 пакеты, если путь не совпадает с существующим файлом точь-в-точь
 (тогда он ищет пакет по *имени*).
 
+## Windows 10
+
+Portable-сборка для Windows 10 x64 не требует установки и работает полностью
+офлайн: в архиве лежат и Python-окружение, и модели, и внешние инструменты
+(`pdftoppm` из poppler и `pandoc`).
+
+### Получение и запуск
+
+1. Скачайте `scan2ocr-0.4.2-windows-x64.zip` (и рядом `.sha256`) из релизов
+   GitHub и распакуйте в удобную папку.
+2. GUI: запустите `scan2ocr\scan2ocr-gui.exe` — то же окно, что и
+   `scan2ocr-gui` на Astra. CLI: в той же папке
+   `scan2ocr.exe scan.pdf -o result.docx`.
+3. Проверка архива: `certutil -hashfile scan2ocr-0.4.2-windows-x64.zip SHA256`
+   должен совпасть с файлом `.sha256`.
+
+Ничего устанавливать не нужно: всё приложение — папка `scan2ocr/` с двумя
+`.exe` и каталогом `_internal/` (модели, poppler, pandoc, Python). Сетевых
+запросов во время работы нет. `.exe` не подписаны сертификатом, поэтому
+SmartScreen или антивирус могут показать предупреждение при первом запуске —
+«Подробнее» → «Выполнить в любом случае».
+
+### Сборка из исходников
+
+Нужен Python 3.11 (сборка проверялась на 3.11.16); интернет нужен только на
+этапе сборки:
+
+```powershell
+uv venv .venv-win --python 3.11    # либо любой Python 3.11 в venv
+.venv-win\Scripts\python.exe -m pip install -r requirements.txt pyinstaller
+python scripts\fetch-models.py
+python scripts\fetch-win-tools.py  # poppler + pandoc, с проверкой SHA-256
+.venv-win\Scripts\python.exe scripts\build_windows.py
+```
+
+Результат: `dist-win\scan2ocr\` (папка приложения) и
+`release_check\scan2ocr-<версия>-windows-x64.zip` + `.sha256`. Сборка —
+PyInstaller onedir по спеку `windows\scan2ocr.spec`: два `.exe`
+(`scan2ocr.exe` — консольный, `scan2ocr-gui.exe` — оконный) на одном общем
+`_internal/`.
+
 ## Тесты
 
 ```bash
@@ -262,11 +306,13 @@ src/scan2ocr/
 ├── html_builder.py   # HTML с инлайн-стилями -> pandoc
 └── pipeline.py       # ScanError + конвейер convert_pdf()
 .github/workflows/    # CI: сборка .deb на GitHub Actions (build-deb.yml)
+windows/              # spec + entry-точки PyInstaller portable-сборки Windows
 tests/                # юнит-тесты + тесты конвейера с моками
 debian/               # control, rules, changelog, сценарии-лаунчеры, .desktop
 scripts/              # build.sh, test.sh, verify.sh, probe_stack.sh,
                       # fetch-models.py, fetch-wheels.py, vendor-wheels.py,
-                      # install-astra.sh, build_deb_manual.py, verify_deb.py
+                      # fetch-win-tools.py, install-astra.sh,
+                      # build_deb_manual.py, verify_deb.py, build_windows.py
 models/               # rec_ru.yml / rec_ru.txt; веса .onnx приходят из scripts/fetch-models.py
 samples/              # настоящие сканы юридических документов, в репозитории не хранятся
 docker/               # образ сборщика для .deb

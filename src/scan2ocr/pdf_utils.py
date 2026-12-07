@@ -22,7 +22,7 @@ def pdf_to_images(pdf_path, dpi=None, pages=None):
     try:
         # pdftoppm creates files named page-N.ext
         cmd = [
-            "pdftoppm", "-png", "-r", str(dpi),
+            config.PDFTOPPM, "-png", "-r", str(dpi),
         ]
         if pages is not None:
             first, last = pages[0], pages[-1] + 1 if pages else None

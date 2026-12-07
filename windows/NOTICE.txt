@@ -1,0 +1,68 @@
+scan2ocr 0.4.2 — Windows 10 x64 portable build
+===============================================
+
+Сборка распространяется офлайн: сетевых запросов во время работы нет.
+Ниже — полный состав сторонних компонентов (все — в неизменном виде,
+кроме отдельных примечаний).
+
+Application framework
+---------------------
+- CPython 3.11.16 (python-build-standalone) — PSF License
+  https://github.com/astral-sh/python-build-standalone
+- Tkinter / Tcl-Tk 8.6 — лицензия PSF (поставляется вместе с CPython)
+- PyInstaller 6.22.3 — GPL-2.0-or-later WITH PyInstaller-exception
+  (используется только на этапе сборки; загрузчик встроен в .exe)
+  https://github.com/pyinstaller/pyinstaller
+
+OCR stack (Python packages)
+---------------------------
+- rapidocr 3.10.0 — Apache-2.0 — https://github.com/RapidAI/RapidOCR
+- onnxruntime 1.32.0 — MIT — https://github.com/microsoft/onnxruntime
+- opencv-contrib-python / opencv-python-headless 5.1.0.95 — Apache-2.0
+  https://github.com/opencv/opencv
+- numpy 2.4.6 — BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0
+  https://github.com/numpy/numpy
+- img2table 2.0.0 — MIT — https://pypi.org/project/img2table
+- omegaconf 2.4.0 — BSD-3-Clause — https://github.com/omry/omegaconf
+- shapely 2.2.0 — BSD-3-Clause — https://github.com/shapely/shapely
+- pyclipper 1.4.0 — MIT — https://github.com/mooz/pyclipper
+- pillow 13.0.0 — MIT-CMU — https://python-pillow.org
+- pyyaml 6.0.4 — MIT — https://pyyaml.org
+- beautifulsoup4 4.15.0 / soupsieve — MIT
+- xlsxwriter 3.3.5 — BSD-2-Clause
+- requests 2.34.2 — Apache-2.0; urllib3 2.8.0 — MIT; idna 3.21 — BSD-3-Clause;
+  certifi — MPL-2.0; charset-normalizer 3.5.3 — MIT
+- protobuf 7.36.2 — BSD-3-Clause; flatbuffers 25.12.19 — Apache-2.0
+- tqdm 4.70.1 — MPL-2.0 AND MIT
+- six 1.17.0 — MIT; typing-extensions — PSF-2.0; colorama / colorlog — MIT;
+  packaging — Apache-2.0 OR BSD-2-Clause; pypdfium2 5.15.2 — BSD-3-Clause
+  AND Apache-2.0; setuptools 84.2.1 — MIT
+
+External tools (unmodified upstream binaries)
+---------------------------------------------
+- poppler (pdftoppm + DLLs), build "poppler-windows v26.09.0-0"
+  — GPL-2.0-or-later
+  sources: https://poppler.freedesktop.org
+  build recipe: https://github.com/oschwartz10612/poppler-windows
+  SHA-256 distributed archive:
+  7a6f256a0ddf7536182246a5733331bf4677cbcc34f4663774947ad34556c8d0
+- pandoc 3.14 (Windows x86_64) — GPL-2.0-or-later
+  sources: https://github.com/jgm/pandoc/releases/tag/3.14
+  SHA-256 distributed archive:
+  0144b96e8c7b023fd382ec5ef5bdc475e873f1019d6fa72502492df2c9a94a3b
+
+  For both GPL tools we provide the complete corresponding machine-readable
+  source code (the unmodified upstream release archives listed above, or the
+  build recipe for poppler) upon request from the repository owner:
+  https://github.com/dezdemon80/SCAN2OCR
+
+Model weights
+-------------
+- ch_PP-OCRv4_det_infer.onnx — PP-OCRv4 text detection model, Apache-2.0
+  (RapidOCR, https://www.modelscope.cn/models/RapidAI/RapidOCR, tag v3.4.0)
+- rec_ru.onnx (+ rec_ru.yml, rec_ru.txt) — PP-OCRv6-medium Cyrillic
+  recognition model, Apache-2.0
+  (https://huggingface.co/metrika-labs/PP-OCRv6_medium_rec_cyrillic_onnx,
+   pinned revision 4f35024ef590b24c12101abfa5184c7fbb5f7299)
+
+scan2ocr itself: see the repository LICENSE (https://github.com/dezdemon80/SCAN2OCR).
