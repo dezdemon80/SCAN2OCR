@@ -1,271 +1,289 @@
 # scan2ocr
 
-Recognition of scanned documents (PDF) into `.docx` — formatted text, no
-embedded images. The generated file opens in R7-Office and MS Word.
+Распознавание сканированных документов (PDF) в `.docx` — форматированный
+текст без встроенных изображений. Сгенерированный файл открывается
+в R7-Office и MS Word.
 
-## Pipeline
+## Конвейер
 
-1. `pdftoppm` (poppler-utils) renders each PDF page to a PNG raster, 300 DPI by default.
-2. Deskew — OpenCV `findContours` + `minAreaRect` corrects page skew.
-3. RapidOCR (rapidocr 3.x, ONNX Runtime) recognises text from the local `.onnx`
-   models in `models/`: the language-independent PP-OCRv4 detector plus the
-   Cyrillic recognizer. The orientation classifier is disabled
-   (`Global.use_cls = False`), so no classifier model is shipped.
-4. `img2table.detect_tables()` with the RapidOCR wrapper finds tables; each cell
-   is cropped and OCR'd separately.
-5. Layout analysis — headings, first-line indents, alignment, paragraphs.
-6. HTML builder — HTML with inline styles, `rowspan`/`colspan` for merged cells.
-7. `pandoc` converts the HTML to DOCX (WordprocessingML).
+1. `pdftoppm` (poppler-utils) растеризует каждую страницу PDF в PNG,
+   по умолчанию 300 DPI.
+2. Дескью — OpenCV `findContours` + `minAreaRect` исправляет перекос
+   страницы.
+3. RapidOCR (rapidocr 3.x, ONNX Runtime) распознаёт текст по локальным
+   `.onnx`-моделям из `models/`: языконезависимый детектор PP-OCRv4 плюс
+   кириллический распознаватель. Классификатор ориентации отключён
+   (`Global.use_cls = False`), поэтому модель классификатора не
+   поставляется.
+4. `img2table.detect_tables()` с обёрткой RapidOCR находит таблицы;
+   каждая ячейка вырезается и распознаётся отдельно.
+5. Анализ макета — заголовки, абзацные отступы первой строки,
+   выравнивание, абзацы.
+6. Построитель HTML — HTML с инлайн-стилями, `rowspan`/`colspan` для
+   объединённых ячеек.
+7. `pandoc` конвертирует HTML в DOCX (WordprocessingML).
 
-## Dependencies
+## Зависимости
 
-System packages (available in Astra Linux 1.7/1.8 repositories, x86-64):
-`poppler-utils`, `pandoc`, `libgl1`, `libglib2.0-0`. On Astra 1.7 SE the
-interpreter `python3.11` also comes from apt (additional packages repository,
-see "Installing on Astra").
+Системные пакеты (доступны в репозиториях Astra Linux 1.7/1.8, x86-64):
+`poppler-utils`, `pandoc`, `libgl1`, `libglib2.0-0`. На Astra 1.7 SE
+интерпретатор `python3.11` также ставится из apt (дополнительный
+репозиторий пакетов, см. «Установка на Astra»).
 
-Python packages, pinned in `requirements.txt` (Python >= 3.10):
+Пакеты Python, закреплённые в `requirements.txt` (Python >= 3.10):
 
-- `rapidocr>=3.10.0,<4.0` — the 3.x API (`from rapidocr import RapidOCR`)
+- `rapidocr>=3.10.0,<4.0` — API 3.x (`from rapidocr import RapidOCR`)
 - `onnxruntime>=1.16.0`
 - `img2table[rapidocr]>=1.0.11`
-- `opencv-contrib-python>=4.8` — one cv2: rapidocr uses `cv2.ximgproc`
-  (headless lacks it) and two cv2 providers would collide on import
+- `opencv-contrib-python>=4.8` — один cv2: rapidocr использует
+  `cv2.ximgproc` (в headless-сборке его нет), а два провайдера cv2
+  конфликтовали бы при импорте
 - `numpy>=1.24`
 
-For development, `pip install -r requirements.txt` into whatever interpreter
-runs the app (system `python3` or your own venv). The installed application
-uses no pip at all: the `.deb` embeds these wheels, unpacked, under
-`/usr/share/scan2ocr/vendor`, and the launchers import from there
-(see "Building the .deb" and "Installing on Astra").
+Для разработки — `pip install -r requirements.txt` в тот интерпретатор,
+которым запускается приложение (системный `python3` или собственный
+venv). Установленное приложение вообще не использует pip: `.deb`
+встраивает эти колёса в распакованном виде в `/usr/share/scan2ocr/vendor`,
+и лаунчеры импортируют оттуда (см. «Сборка .deb» и «Установка на Astra»).
 
-## Models
+## Модели
 
-Everything is loaded from `models/` (installed at `/usr/share/scan2ocr/models`,
-overridable with `SCAN2OCR_MODEL_DIR`). A source checkout works without
-installation: the application looks in the `models/` directory next to its own
-sources first. No network access at runtime.
+Всё загружается из `models/` (при установке — `/usr/share/scan2ocr/models`,
+переопределяется через `SCAN2OCR_MODEL_DIR`). Копия исходников работает
+без установки: приложение сначала ищет каталог `models/` рядом со своими
+исходниками. Сетевого доступа во время работы нет.
 
-Shipped files:
+Поставляемые файлы:
 
-| File | What it is |
+| Файл | Что это |
 | --- | --- |
-| `ch_PP-OCRv4_det_infer.onnx` | PP-OCRv4 text detector, language-independent (4.75 MB), from RapidOCR's ModelScope repository at tag `v3.4.0` |
-| `rec_ru.onnx` | Cyrillic recognizer, `inference.onnx` from the Hugging Face repository `metrika-labs/PP-OCRv6_medium_rec_cyrillic_onnx` (59.86 MB) |
-| `rec_ru.yml` | the `inference.yml` of that repository |
-| `rec_ru.txt` | its `character_dict`, exported as one key per line |
+| `ch_PP-OCRv4_det_infer.onnx` | детектор текста PP-OCRv4, языконезависимый (4,75 МБ), из репозитория RapidOCR на ModelScope по тегу `v3.4.0` |
+| `rec_ru.onnx` | кириллический распознаватель, `inference.onnx` из репозитория Hugging Face `metrika-labs/PP-OCRv6_medium_rec_cyrillic_onnx` (59,86 МБ) |
+| `rec_ru.yml` | `inference.yml` того репозитория |
+| `rec_ru.txt` | его `character_dict`, экспортированный по одному ключу в строку |
 
-No `ch_ppocr_mobile_v2.0_cls_infer.onnx`: the orientation classifier is off, so
-no classifier model is needed.
+Модуля `ch_ppocr_mobile_v2.0_cls_infer.onnx` нет: классификатор
+ориентации отключён, поэтому модель классификатора не нужна.
 
-The `.onnx` weights are **not** stored in this repository. Install them with:
+Веса `.onnx` **не** хранятся в этом репозитории. Установите их командой:
 
 ```bash
 python scripts/fetch-models.py
 ```
 
-The script downloads the sources below into `models/` under the names the
-application expects, and verifies every file against a recorded SHA-256 before
-installing it:
+Скрипт скачивает перечисленные ниже источники в `models/` под теми именами,
+которые ожидает приложение, и перед установкой сверяет каждый файл
+с записанной SHA-256:
 
-| File | Source | SHA-256 |
+| Файл | Источник | SHA-256 |
 | --- | --- | --- |
 | `ch_PP-OCRv4_det_infer.onnx` | `https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.4.0/onnx/PP-OCRv4/det/ch_PP-OCRv4_det_infer.onnx` | `d2a7720d45a54257208b1e13e36a8479894cb74155a5efe29462512d42f49da9` |
 | `rec_ru.onnx` | `https://huggingface.co/metrika-labs/PP-OCRv6_medium_rec_cyrillic_onnx/resolve/main/inference.onnx` | `997e543cc73c2f99935fce99a79a74a5165602c816e15cf2b3e923e5a3420ac0` |
 
-The detector URL needs the `v3.4.0` revision segment — the same path without a
-tag returns 404. From rapidocr 3.8.0 that file was renamed to
-`ch_PP-OCRv4_det_mobile.onnx` (identical bytes), so the pinned tag is what keeps
-this reproducible. Add `--force` to overwrite files that already exist.
+Для URL детектора нужен сегмент ревизии `v3.4.0` — тот же путь без тега
+отдаёт 404. Начиная с rapidocr 3.8.0 этот файл переименован в
+`ch_PP-OCRv4_det_mobile.onnx` (те же байты), поэтому именно закреплённый
+тег обеспечивает воспроизводимость. Флаг `--force` перезаписывает уже
+существующие файлы.
 
-`ocr_engine.py` applies the recipe from the model card: the recognizer canvas
-is set to `[3, 48, 640]` and the recognizer is then patched so that the canvas
-never becomes narrower than `REC_IMG_WIDTH` while each text box keeps its own
-aspect ratio. If the installed rapidocr exposes no `text_rec` recognizer, the
-engine raises an English `RuntimeError` telling you to install
-`rapidocr>=3.10.0,<4.0`.
+`ocr_engine.py` применяет рецепт из карточки модели: холст распознавателя
+устанавливается в `[3, 48, 640]`, а затем распознаватель патчится так,
+чтобы холст никогда не становился уже `REC_IMG_WIDTH`, при этом каждая
+рамка текста сохраняет свои пропорции. Если в установленном rapidocr нет
+распознавателя `text_rec`, движок бросает `RuntimeError` на английском
+с рекомендацией установить `rapidocr>=3.10.0,<4.0`.
 
-## Environment variables
+## Переменные окружения
 
-| Variable | Default | Meaning |
+| Переменная | По умолчанию | Назначение |
 | --- | --- | --- |
-| `SCAN2OCR_ROOT` | `/usr/share/scan2ocr` | application root, used as the model-directory fallback |
-| `SCAN2OCR_MODEL_DIR` | `models/` next to the sources, else `$SCAN2OCR_ROOT/models` | where the `.onnx` files and the keys file live |
-| `SCAN2OCR_REC_IMG_WIDTH` | `640` | recognition canvas width; lower it when swapping in a recognizer trained at another width |
-| `SCAN2OCR_DPI` | `300` | default rendering resolution |
-| `SCAN2OCR_PANDOC` | `pandoc` | path to the pandoc executable |
-| `SCAN2OCR_PYTHON` | `python3.11` | interpreter used by the installed launcher scripts |
-| `SCAN2OCR_DESKEW_MIN_DEGREES` | `0.5` | measured skew below this leaves the page untouched (no resampling) |
-| `SCAN2OCR_DESKEW_MAX_DEGREES` | `5` | largest skew considered and the clamp for a correction |
-| `SCAN2OCR_DESKEW_STEP_DEGREES` | `0.5` | step of the candidate-angle search |
+| `SCAN2OCR_ROOT` | `/usr/share/scan2ocr` | корень приложения, используется как резервный путь к каталогу моделей |
+| `SCAN2OCR_MODEL_DIR` | `models/` рядом с исходниками, иначе `$SCAN2OCR_ROOT/models` | где лежат `.onnx`-файлы и файл ключей |
+| `SCAN2OCR_REC_IMG_WIDTH` | `640` | ширина холста распознавания; понижайте при подстановке распознавателя, обученного на другой ширине |
+| `SCAN2OCR_DPI` | `300` | разрешение растеризации по умолчанию |
+| `SCAN2OCR_PANDOC` | `pandoc` | путь к исполняемому файлу pandoc |
+| `SCAN2OCR_PYTHON` | `python3.11` | интерпретатор, используемый установленными сценариями-лаунчерами |
+| `SCAN2OCR_DESKEW_MIN_DEGREES` | `0.5` | измеренный перекос меньше этого значения оставляет страницу нетронутой (без ресемплинга) |
+| `SCAN2OCR_DESKEW_MAX_DEGREES` | `5` | максимальный учитываемый перекос и ограничение при коррекции |
+| `SCAN2OCR_DESKEW_STEP_DEGREES` | `0.5` | шаг поиска углов-кандидатов |
 
-## Usage
+## Использование
 
 ### CLI
 
 ```bash
 scan2ocr scan.pdf -o result.docx
 scan2ocr *.pdf -o ~/documents --dpi 300 --no-deskew --keep-temp
-scan2ocr-gui   # Tkinter GUI
+scan2ocr-gui   # GUI на Tkinter
 ```
 
-Options:
+Опции:
 
-- `-o, --output OUTPUT` — a `.docx` path for a single input, or a directory for several
-- `--dpi N` — raster resolution (default 300)
-- `--no-deskew` — skip skew correction
-- `--keep-temp` — keep the temporary PNG rasters after processing
+- `-o, --output OUTPUT` — путь к `.docx` для одного входного файла или
+  каталог для нескольких
+- `--dpi N` — разрешение растра (по умолчанию 300)
+- `--no-deskew` — пропустить коррекцию перекоса
+- `--keep-temp` — сохранять временные PNG-растры после обработки
 
-Per input, the CLI prints a summary line: pages, blocks, tables, words.
-Failures are reported on stderr and the exit code is 1.
+Для каждого входного файла CLI печатает строку сводки: страницы, блоки,
+таблицы, слова. Ошибки выводятся в stderr, код возврата — 1.
 
 ### GUI
 
-Tkinter interface: a file list, an output directory picker, a DPI entry, a
-deskew checkbox, a progress bar and a log pane. Processing runs in a worker
-thread, so the window stays responsive.
+Интерфейс Tkinter: список файлов, выбор каталога вывода, поле DPI,
+флажок дескью, полоса прогресса и панель журнала. Обработка идёт в
+рабочем потоке, поэтому окно остаётся отзывчивым.
 
-## Building the .deb
+## Сборка .deb
 
-### Via GitHub Actions (recommended)
+### Через GitHub Actions (рекомендуется)
 
-`.github/workflows/build-deb.yml` builds the package on every push to `main`,
-on every `v*` tag and on manual dispatch. The workflow fetches the models and
-the cp311 wheels, installs the stack from the downloaded wheels (proving they
-are intact and importable on Linux x86-64), runs both test suites, builds the
-package with `scripts/build_deb_manual.py` (pure stdlib, no dpkg tooling
-needed) and verifies the result with `scripts/verify_deb.py`. Every run
-uploads `scan2ocr_<version>_all.deb` plus its SHA-256 as a workflow artifact;
-a `v*` tag additionally attaches them to the GitHub release.
+`.github/workflows/build-deb.yml` собирает пакет при каждом пуше в `main`,
+на каждом теге `v*` и по ручному запуску. Рабочий процесс скачивает модели
+и колёса cp311, устанавливает стек из скачанных колёс (проверяя, что они
+целы и импортируемы на Linux x86-64), запускает оба набора тестов,
+собирает пакет через `scripts/build_deb_manual.py` (чистая стандартная
+библиотека, инструменты dpkg не нужны) и проверяет результат через
+`scripts/verify_deb.py`. Каждый запуск выгружает `scan2ocr_<version>_all.deb`
+и его SHA-256 как артефакт рабочего процесса; тег `v*` дополнительно
+прикрепляет их к релизу GitHub.
 
-### Locally
+### Локально
 
-Fetch the model weights and the wheel tree first — `debian/rules` fails the
-build without them:
+Сначала скачайте веса моделей и дерево колёс — `debian/rules` уронит
+сборку без них:
 
 ```bash
 python3 scripts/fetch-models.py
 python3 scripts/fetch-wheels.py && python3 scripts/vendor-wheels.py
 python3 scripts/build_deb_manual.py               # -> scan2ocr_<version>_all.deb
-python3 scripts/verify_deb.py scan2ocr_*_all.deb  # structural check, no dpkg
+python3 scripts/verify_deb.py scan2ocr_*_all.deb  # структурная проверка, без dpkg
 ```
 
-The artifact embeds `models/` (the `.onnx` weights) and `vendor/` (the
-unpacked wheels), so the package installs and runs fully offline. With dpkg
-tooling available you can also build the same tree the debhelper way:
-`debuild -b -uc -us` or `./scripts/build.sh` (Docker). `fetch-wheels.py`
-downloads cp311 Linux wheels (the target is python3.11 on x86-64), so it can
-run on any networked build host, not only on the target.
+Артефакт встраивает `models/` (веса `.onnx`) и `vendor/` (распакованные
+колёса), поэтому пакет устанавливается и работает полностью офлайн.
+При наличии инструментов dpkg то же дерево можно собрать и классическим
+способом через debhelper: `debuild -b -uc -us` или `./scripts/build.sh`
+(Docker). `fetch-wheels.py` скачивает колёса cp311 для Linux (целевая
+платформа — python3.11 на x86-64), поэтому его можно запускать на любой
+сборочной машине с сетью, а не только на целевой.
 
-## Installing on Astra Linux SE 1.8
+## Установка на Astra Linux SE 1.8
 
-Astra 1.8 SE is Debian bookworm and its system `python3` is 3.11 — the
-interpreter this stack targets — so nothing extra has to be enabled and the
-package installs from the main repository. It embeds every Python dependency,
-so nothing is downloaded at install time:
+Astra 1.8 SE — это Debian bookworm, и её системный `python3` — 3.11,
+то есть интерпретатор, под который нацелен этот стек, поэтому ничего
+дополнительно включать не нужно и пакет ставится из основного
+репозитория. Все зависимости Python встроены, поэтому при установке
+ничего не скачивается:
 
 ```bash
 sudo apt install ./scan2ocr_0.4.1-1_all.deb
-# or
+# или
 sudo dpkg -i scan2ocr_0.4.1-1_all.deb && sudo apt -f install
 ```
 
-The GUI (not the CLI) additionally needs `python3-tk` — it is listed in
-`Depends`, so `apt install` pulls it in automatically (bookworm builds it
-for the same 3.11 interpreter); after a plain `dpkg -i` install it must be
-installed separately.
+Для GUI (не CLI) дополнительно нужен `python3-tk` — он указан в
+`Depends`, поэтому `apt install` подтягивает его автоматически
+(bookworm собирает его для того же интерпретатора 3.11); при простой
+установке через `dpkg -i` его нужно поставить отдельно.
 
-On Astra 1.7 SE (Debian buster) the system `python3` is 3.7.3, which cannot
-run this stack; there the `python3.11` package from Astra's additional
-packages repository provides the interpreter (the 1.7.5 feed ships
-`python3.11` 3.11.2-6; older 1.7 feeds list the same generation as
-`idle-python3.11` / `libpython3.11`). Enable that repository per the Astra
-wiki if it is not enabled; the same .deb then installs as above.
+На Astra 1.7 SE (Debian buster) системный `python3` — 3.7.3, на нём этот
+стек не запустится; там интерпретатор даёт пакет `python3.11` из
+дополнительного репозитория пакетов Astra (поток 1.7.5 поставляет
+`python3.11` 3.11.2-6; в более старых потоках 1.7 то же поколение
+представлено как `idle-python3.11` / `libpython3.11`). Включите этот
+репозиторий по вики Astra, если он не включён; затем тот же .deb
+ставится как описано выше.
 
-The package installs:
+Пакет устанавливает:
 
-- `/usr/share/scan2ocr/scan2ocr/` — the Python sources and entry scripts
-- `/usr/share/scan2ocr/models/` — the `.onnx` weights and keys
-- `/usr/share/scan2ocr/vendor/` — the unpacked third-party wheels (cp311)
-- `/usr/bin/scan2ocr`, `/usr/bin/scan2ocr-gui` — sh wrappers running
+- `/usr/share/scan2ocr/scan2ocr/` — исходники Python и входные сценарии
+- `/usr/share/scan2ocr/models/` — веса `.onnx` и ключи
+- `/usr/share/scan2ocr/vendor/` — распакованные сторонние колёса (cp311)
+- `/usr/bin/scan2ocr`, `/usr/bin/scan2ocr-gui` — sh-обёртки, запускающие
   `${SCAN2OCR_PYTHON:-python3.11} -E -s`
-- `/usr/share/applications/scan2ocr.desktop` — menu entry
+- `/usr/share/applications/scan2ocr.desktop` — пункт меню
 
-A source checkout works too: `python3.11 -m pip install -r requirements.txt`
-with that interpreter, or vendor the wheels with
-`scripts/fetch-wheels.py` + `scripts/vendor-wheels.py` and put `vendor/`
-next to the sources.
+Копия исходников тоже работает: `python3.11 -m pip install -r requirements.txt`
+этим интерпретатором, либо распакуйте колёса через
+`scripts/fetch-wheels.py` + `scripts/vendor-wheels.py` и положите `vendor/`
+рядом с исходниками.
 
-If the `.deb` cannot be built or installed on the target (no build tooling,
-no `apt install ./file.deb` support), install the prepared tree manually
-with the same layout:
+Если `.deb` нельзя собрать или установить на целевой машине (нет
+инструментов сборки, нет поддержки `apt install ./file.deb`), установите
+подготовленное дерево вручную с той же раскладкой:
 
 ```bash
-sudo sh scripts/install-astra.sh   # needs models/ and vendor/ present
+sudo sh scripts/install-astra.sh   # нужны models/ и vendor/
 ```
 
-If the `.deb` itself must be produced on a host without `dpkg-buildpackage`,
-use `python3 scripts/build_deb_manual.py` — pure standard library, same layout
-and metadata as the dpkg-built package.
+Если сам `.deb` нужно получить на машине без `dpkg-buildpackage`,
+используйте `python3 scripts/build_deb_manual.py` — чистая стандартная
+библиотека, та же раскладка и те же метаданные, что у пакета, собранного
+dpkg.
 
-When installing a built `.deb`, use `sudo apt install ./scan2ocr_0.4.1-1_all.deb`
-or `sudo dpkg -i <exact filename>` — `aptitude install /path/name.deb` prints
-`Не удалось find package matching …` and lists unrelated packages when the
-path does not match an existing file exactly (it then searches a package *name*).
+При установке собранного `.deb` используйте
+`sudo apt install ./scan2ocr_0.4.1-1_all.deb` или
+`sudo dpkg -i <точное имя файла>` — `aptitude install /path/name.deb`
+печатает `Не удалось find package matching …` и перечисляет посторонние
+пакеты, если путь не совпадает с существующим файлом точь-в-точь
+(тогда он ищет пакет по *имени*).
 
-## Tests
+## Тесты
 
 ```bash
 python -m unittest discover -s tests -p 'test_units.py' -v
 python -m unittest discover -s tests -p 'test_pipeline.py' -v
-# or: python -m pytest tests/   # ./scripts/test.sh does this inside Docker
+# или: python -m pytest tests/   # ./scripts/test.sh делает это внутри Docker
 ```
 
-`tests/test_units.py` covers config, layout and html_builder without external
-dependencies; `tests/test_pipeline.py` drives `convert_pdf()` with mocks, so
-neither suite needs real models, pandoc or poppler.
+`tests/test_units.py` покрывает config, layout и html_builder без внешних
+зависимостей; `tests/test_pipeline.py` прогоняет `convert_pdf()` с моками,
+поэтому ни один набор не требует настоящих моделей, pandoc или poppler.
 
-## Project structure
+## Структура проекта
 
 ```
 src/scan2ocr/
-├── __init__.py       # version 0.4.0
+├── __init__.py       # версия 0.4.1
 ├── __main__.py       # python -m scan2ocr
-├── cli.py            # argparse CLI
-├── gui.py            # Tkinter GUI
-├── launch_cli.py     # installed-tree CLI entry: owns sys.path incl. vendor/
-├── launch_gui.py     # installed-tree GUI entry
-├── config.py         # paths, DPI, model files, env overrides
-├── pdf_utils.py      # pdftoppm + deskew (OpenCV)
-├── ocr_engine.py     # RapidOCRWrapper (rapidocr 3.x, offline params)
-├── table_extractor.py# img2table.detect_tables wrapper
-├── layout.py         # headings, indents, alignment, paragraphs
-├── html_builder.py   # HTML with inline styles -> pandoc
-└── pipeline.py       # ScanError + convert_pdf() pipeline
-.github/workflows/    # CI: builds the .deb on GitHub Actions (build-deb.yml)
-tests/                # unit + mocked pipeline tests
-debian/               # control, rules, changelog, launcher scripts, .desktop
+├── cli.py            # CLI на argparse
+├── gui.py            # GUI на Tkinter
+├── launch_cli.py     # CLI-вход установленного дерева: управляет sys.path, включая vendor/
+├── launch_gui.py     # GUI-вход установленного дерева
+├── config.py         # пути, DPI, файлы моделей, переопределения из окружения
+├── pdf_utils.py      # pdftoppm + дескью (OpenCV)
+├── ocr_engine.py     # RapidOCRWrapper (rapidocr 3.x, офлайн-параметры)
+├── table_extractor.py# обёртка img2table.detect_tables
+├── layout.py         # заголовки, отступы, выравнивание, абзацы
+├── html_builder.py   # HTML с инлайн-стилями -> pandoc
+└── pipeline.py       # ScanError + конвейер convert_pdf()
+.github/workflows/    # CI: сборка .deb на GitHub Actions (build-deb.yml)
+tests/                # юнит-тесты + тесты конвейера с моками
+debian/               # control, rules, changelog, сценарии-лаунчеры, .desktop
 scripts/              # build.sh, test.sh, verify.sh, probe_stack.sh,
                       # fetch-models.py, fetch-wheels.py, vendor-wheels.py,
                       # install-astra.sh, build_deb_manual.py, verify_deb.py
-models/               # rec_ru.yml / rec_ru.txt; the .onnx weights come from scripts/fetch-models.py
-samples/              # real scanned legal documents, not in the repository
-docker/               # builder image for the .deb build
+models/               # rec_ru.yml / rec_ru.txt; веса .onnx приходят из scripts/fetch-models.py
+samples/              # настоящие сканы юридических документов, в репозитории не хранятся
+docker/               # образ сборщика для .deb
 ```
 
-## Limitations
+## Ограничения
 
-- The exact layout of the scan is not reproduced: headings, indents and
-  alignment come from heuristics, not from the original typography.
-- Italics are not detected (only bold, from ink density).
-- On dense scans RapidOCR can merge words — `--dpi 300` or higher helps.
-- The GUI (Tkinter) requires X11/Wayland and a `tkinter` built for the
-  same interpreter as the launcher (`_tkinter...cpython-311`). Since 0.4.1
-  the package `Depends: python3-tk`, so `apt install` provides it on Astra
-  1.8 SE (bookworm builds it for the system 3.11). On Astra 1.7 SE
-  the buster `python3-tk` serves the 3.7 system Python, so check whether
-  the additional repository ships tkinter for its `python3.11`.
-  The CLI needs none of this.
-- Models load exclusively from `models/` / `/opt/scan2ocr/models/`; there are no
-  network requests, so a missing model file fails fast with
+- Точный макет скана не воспроизводится: заголовки, отступы и выравнивание
+  берутся из эвристик, а не из исходной вёрстки.
+- Курсив не распознаётся (только полужирный — по плотности краски).
+- На плотных сканах RapidOCR может склеивать слова — помогает `--dpi 300`
+  или выше.
+- GUI (Tkinter) требует X11/Wayland и `tkinter`, собранный для того же
+  интерпретатора, что и лаунчер (`_tkinter...cpython-311`). Начиная с
+  0.4.1 пакет имеет `Depends: python3-tk`, поэтому `apt install`
+  обеспечивает его на Astra 1.8 SE (bookworm собирает его для системного
+  3.11). На Astra 1.7 SE бустеровский `python3-tk` обслуживает системный
+  Python 3.7, так что проверьте, поставляет ли дополнительный репозиторий
+  tkinter для своего `python3.11`. CLI в этом не нуждается.
+- Модели загружаются исключительно из `models/` /
+  `/usr/share/scan2ocr/models/`; сетевых запросов нет, поэтому
+  отсутствующий файл модели падает быстро с ошибкой
   `OCR models not found: ...`.
