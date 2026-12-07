@@ -42,8 +42,11 @@ FILES = (
         "d2a7720d45a54257208b1e13e36a8479894cb74155a5efe29462512d42f49da9",
     ),
     (
+        # Pinned to the v2.0 revision (commit 4f35024e, 2026-11-01): the
+        # repo's main branch was republished on 2026-12-07 and now serves a
+        # different file, which broke the checksum gate in CI.
         "https://huggingface.co/metrika-labs/PP-OCRv6_medium_rec_cyrillic_onnx"
-        "/resolve/main/inference.onnx",
+        "/resolve/4f35024ef590b24c12101abfa5184c7fbb5f7299/inference.onnx",
         "rec_ru.onnx",
         50_000_000,
         "997e543cc73c2f99935fce99a79a74a5165602c816e15cf2b3e923e5a3420ac0",

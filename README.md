@@ -78,10 +78,13 @@ python scripts/fetch-models.py
 | Файл | Источник | SHA-256 |
 | --- | --- | --- |
 | `ch_PP-OCRv4_det_infer.onnx` | `https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.4.0/onnx/PP-OCRv4/det/ch_PP-OCRv4_det_infer.onnx` | `d2a7720d45a54257208b1e13e36a8479894cb74155a5efe29462512d42f49da9` |
-| `rec_ru.onnx` | `https://huggingface.co/metrika-labs/PP-OCRv6_medium_rec_cyrillic_onnx/resolve/main/inference.onnx` | `997e543cc73c2f99935fce99a79a74a5165602c816e15cf2b3e923e5a3420ac0` |
+| `rec_ru.onnx` | `https://huggingface.co/metrika-labs/PP-OCRv6_medium_rec_cyrillic_onnx/resolve/4f35024ef590b24c12101abfa5184c7fbb5f7299/inference.onnx` | `997e543cc73c2f99935fce99a79a74a5165602c816e15cf2b3e923e5a3420ac0` |
 
 Для URL детектора нужен сегмент ревизии `v3.4.0` — тот же путь без тега
-отдаёт 404. Начиная с rapidocr 3.8.0 этот файл переименован в
+отдаёт 404. URL модели распознавания зафиксирован на ревизии
+`4f35024e` (v2.0 от 2026-11-01): ветка `main` перепубликована
+2026-12-07 и отдаёт уже другой файл при том же размере.
+Начиная с rapidocr 3.8.0 этот файл переименован в
 `ch_PP-OCRv4_det_mobile.onnx` (те же байты), поэтому именно закреплённый
 тег обеспечивает воспроизводимость. Флаг `--force` перезаписывает уже
 существующие файлы.

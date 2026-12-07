@@ -263,3 +263,13 @@ for control.tar.gz and data.tar.gz — the format dpkg-deb itself writes, with
 the raw tar blocks and fails on any `'x'`/`'g'` typeflag, so CI catches
 regressions of this class. Shipped as 0.4.2 (tag v0.4.2); the broken 0.4.1
 release and tag were removed.
+
+### [x] 15. Pin the HuggingFace model revision (2026-12-07)
+
+The v0.4.2 CI run failed at the model gate: `metrika-labs/PP-OCRv6_medium_rec_cyrillic_onnx`
+was republished on its `main` branch on 2026-12-07 09:39 UTC (same 62764959-byte
+size, different content hash), so the fetched `rec_ru.onnx` no longer matched the
+recorded SHA-256. Fix: the fetch URL and the README table now pin the revision
+commit `4f35024ef590b24c12101abfa5184c7fbb5f7299` (v2.0, 2026-11-01) — the exact
+model every previous build used. Lesson: never point a checksum gate at a moving
+`main` branch; pin immutable revisions.
