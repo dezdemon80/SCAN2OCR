@@ -1,3 +1,15 @@
+scan2ocr (0.4.2) unstable; urgency=medium
+
+  * build: write control.tar.gz and data.tar.gz in GNU tar format —
+    Python's tarfile defaults to PAX, whose 'x'/'g' extended headers
+    dpkg-deb on the target rejects ("unsupported PAX tar header type
+    'x'"), so the 0.4.1 package failed to install on Astra SE 1.8.
+  * verify: verify_deb.py now scans the raw tar headers of both member
+    archives and fails on any PAX 'x'/'g' entry, so CI catches this
+    class of defect before a release is published.
+
+ -- dezdemon80 <dezdemon80@users.noreply.github.com>  Mon, 07 Dec 2026 13:33:05 +0300
+
 scan2ocr (0.4.1-1) unstable; urgency=medium
 
   * Depends: add python3-tk so the GUI works out of the box — on Astra

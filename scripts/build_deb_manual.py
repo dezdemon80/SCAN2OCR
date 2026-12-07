@@ -98,7 +98,13 @@ def main():
 
     data_tmp, ctrl_tmp = out + ".data.gz.tmp", out + ".control.gz.tmp"
     arc_files = {}
-    with tarfile.open(data_tmp, "w:gz", compresslevel=6) as tar:
+    # GNU_FORMAT is mandatory here: Python's tarfile defaults to PAX_FORMAT,
+    # whose 'x'/'g' extended headers dpkg-deb on the target rejects with
+    # "unsupported PAX tar header type 'x'" (Astra SE 1.8, 2026-12-07).
+    # GNU format is what dpkg-deb itself writes; its 'L' longname entries
+    # cover the deep vendor/ paths.
+    with tarfile.open(data_tmp, "w:gz", compresslevel=6,
+                      format=tarfile.GNU_FORMAT) as tar:
         add_tree(tar, os.path.join(REPO, "src", "scan2ocr"),
                  "usr/share/scan2ocr/scan2ocr", arc_files)
         add_tree(tar, os.path.join(REPO, "models"), "usr/share/scan2ocr/models", arc_files)
@@ -139,7 +145,8 @@ def main():
     md5_lines = "\n".join(f"{h}  {p}" for p, h in sorted(arc_files.items())
                           if not p.startswith("_")) + "\n"
 
-    with tarfile.open(ctrl_tmp, "w:gz", compresslevel=9) as ctf:
+    with tarfile.open(ctrl_tmp, "w:gz", compresslevel=9,
+                      format=tarfile.GNU_FORMAT) as ctf:
         for name, text in (("control", control_text), ("md5sums", md5_lines)):
             b = text.encode("utf-8")
             ctf.addfile(root_info(name, tarfile.REGTYPE, 0o644, len(b)), io.BytesIO(b))

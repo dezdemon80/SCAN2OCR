@@ -250,3 +250,16 @@ end of line.
   resolves poppler-utils/pandoc/libgl1 from the Astra repositories, so
   `apt install ./scan2ocr_*.deb` now brings the GUI dependency along.
   Version 0.4.1-1, tag v0.4.1.
+
+### [x] 14. First real dpkg install: GNU tar format instead of PAX (2026-12-07)
+
+First installation on a live Astra SE 1.8: `dpkg -i scan2ocr_0.4.1-1_all.deb`
+failed with `corrupted filesystem tarfile in package archive: unsupported PAX
+tar header type 'x'`. Cause: `build_deb_manual.py` wrote both member archives
+with Python `tarfile` in its default format (PAX_FORMAT); the `'x'` extended
+headers are unknown to dpkg-deb on the target. Fix: `format=tarfile.GNU_FORMAT`
+for control.tar.gz and data.tar.gz — the format dpkg-deb itself writes, with
+'Longname' entries covering the deep `vendor/` paths. `verify_deb.py` now scans
+the raw tar blocks and fails on any `'x'`/`'g'` typeflag, so CI catches
+regressions of this class. Shipped as 0.4.2 (tag v0.4.2); the broken 0.4.1
+release and tag were removed.

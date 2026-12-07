@@ -16,11 +16,16 @@ Pure stdlib. Checks:
 5. ownership: every member is uid/gid 0 (root), no links;
 6. payload: the CLI/GUI wrappers, the .desktop file, the model weights and
    the vendor tree are present, and the wrappers start with a clean
-   ``#!/bin/sh`` shebang (the CRLF trap that broke Astra 1.7 installs).
+   ``#!/bin/sh`` shebang (the CRLF trap that broke Astra 1.7 installs);
+7. tar headers: neither member archive carries PAX ``'x'``/``'g'`` extended
+   headers — dpkg-deb on the target (Astra SE 1.8) rejects them with
+   "unsupported PAX tar header type 'x'", and tarfile's reader would
+   otherwise consume them silently.
 
 Usage: python3 scripts/verify_deb.py path/to/scan2ocr_<version>_all.deb
 Exit code 0 = OK, 1 = a problem was found.
 """
+import gzip
 import hashlib
 import io
 import os
@@ -106,6 +111,22 @@ def main():
             fail("missing ar entry %s" % name)
     if entries["debian-binary"] != b"2.0\n":
         fail("debian-binary is %r, expected b'2.0\\n'" % entries["debian-binary"])
+
+    for member_name in ("control.tar.gz", "data.tar.gz"):
+        raw = gzip.decompress(entries[member_name])
+        off = 0
+        while off + 512 <= len(raw):
+            block = raw[off:off + 512]
+            if block == b"\0" * 512:
+                break
+            typeflag = block[156:157]
+            if typeflag in (b"x", b"g"):
+                fail("%s carries a PAX %r header at offset %d — dpkg-deb on "
+                     "the target rejects it; build with tarfile.GNU_FORMAT"
+                     % (member_name, typeflag.decode(), off))
+            size_field = block[124:136].strip(b"\0 ").replace(b" ", b"")
+            size = int(size_field, 8) if size_field else 0
+            off += 512 + ((size + 511) // 512) * 512
 
     ctrl = tarfile.open(fileobj=io.BytesIO(entries["control.tar.gz"]), mode="r:gz")
     ctrl_names = ctrl.getnames()

@@ -177,9 +177,9 @@ Astra 1.8 SE — это Debian bookworm, и её системный `python3` �
 ничего не скачивается:
 
 ```bash
-sudo apt install ./scan2ocr_0.4.1-1_all.deb
+sudo apt install ./scan2ocr_0.4.2_all.deb
 # или
-sudo dpkg -i scan2ocr_0.4.1-1_all.deb && sudo apt -f install
+sudo dpkg -i scan2ocr_0.4.2_all.deb && sudo apt -f install
 ```
 
 Для GUI (не CLI) дополнительно нужен `python3-tk` — он указан в
@@ -223,7 +223,7 @@ sudo sh scripts/install-astra.sh   # нужны models/ и vendor/
 dpkg.
 
 При установке собранного `.deb` используйте
-`sudo apt install ./scan2ocr_0.4.1-1_all.deb` или
+`sudo apt install ./scan2ocr_0.4.2_all.deb` или
 `sudo dpkg -i <точное имя файла>` — `aptitude install /path/name.deb`
 печатает `Не удалось find package matching …` и перечисляет посторонние
 пакеты, если путь не совпадает с существующим файлом точь-в-точь
@@ -245,7 +245,7 @@ python -m unittest discover -s tests -p 'test_pipeline.py' -v
 
 ```
 src/scan2ocr/
-├── __init__.py       # версия 0.4.1
+├── __init__.py       # версия 0.4.2
 ├── __main__.py       # python -m scan2ocr
 ├── cli.py            # CLI на argparse
 ├── gui.py            # GUI на Tkinter
