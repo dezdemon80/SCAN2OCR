@@ -71,22 +71,22 @@ jobs:
           {
             echo "## scan2ocr ${TAG#v}"
             echo
-            echo "Offline OCR of scanned PDFs to editable DOCX (RapidOCR: PP-OCRv4"
-            echo "detector + PP-OCRv6 Medium Cyrillic recognizer, img2table tables,"
-            echo "layout analysis, HTML -> pandoc DOCX). Built by GitHub Actions;"
-            echo "fully offline — the models and the whole Python stack are"
-            echo "embedded in the package."
+            echo "Офлайн OCR: сканированные PDF в редактируемый DOCX (RapidOCR: детектор"
+            echo "PP-OCRv4 + кириллический распознаватель PP-OCRv6 Medium, таблицы"
+            echo "img2table, анализ макета, HTML -> pandoc DOCX). Собрано через GitHub"
+            echo "Actions; полностью офлайн — модели и весь стек Python встроены в пакет."
             echo
-            echo "### Install on Astra Linux SE 1.8 (Debian bookworm)"
+            echo "### Установка на Astra Linux SE 1.8 (Debian bookworm)"
             echo
             echo "    sudo apt install ./scan2ocr_*.deb"
-            echo "    # or: sudo dpkg -i scan2ocr_*.deb && sudo apt -f install"
+            echo "    # или: sudo dpkg -i scan2ocr_*.deb && sudo apt -f install"
             echo
-            echo "The system python3.11 (the bookworm system Python) is used. The"
-            echo "GUI additionally needs the python3-tk package; the CLI needs"
-            echo "none of this."
+            echo "Используется системный python3.11 (системный Python bookworm)."
+            echo "Для GUI дополнительно нужен пакет python3-tk — он указан в \`Depends\`,"
+            echo "поэтому \`apt install\` подтягивает его автоматически; CLI в этом"
+            echo "не нуждается."
             echo
-            echo "### Check the download"
+            echo "### Проверка загруженного файла"
             echo
             echo "    sha256sum -c scan2ocr_*.sha256"
           } > release-notes.md
